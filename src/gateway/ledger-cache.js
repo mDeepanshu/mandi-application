@@ -4,7 +4,9 @@ const DB_NAME = "mandi-ledger-cache";
 const DB_VERSION = 1;
 const LEDGER_STORE = "ledgers";
 const META_STORE = "meta";
-const SYNC_DAYS = 180;
+// 3 months. Older ranges are fetched live: ledger.js compares the requested
+// fromDate with the fromDate saved by the last sync.
+const SYNC_DAYS = 90;
 // A ledger-list call must finish inside the vyapari Lambda timeout and return
 // under its 6MB response limit, so request parties in sequential chunks
 const BATCH_SIZE = 100;
