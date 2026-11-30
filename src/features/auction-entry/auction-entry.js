@@ -75,6 +75,7 @@ function AuctionEntries() {
     "auctionDate",
   ]);
 
+  const [itemTotals, setItemTotals] = useState([]);
 
   const {
     control,
@@ -102,14 +103,25 @@ function AuctionEntries() {
 
     const vasuliList = await getAuctionEntriesList(fromDate, fromDate, deviceId);
     if (vasuliList) {
-      vasuliList.responseBody.forEach((obj, index) => {
+      const responseBody = vasuliList.responseBody;
+      const isNewFormat = !Array.isArray(responseBody) && responseBody?.auctionTransactions;
+
+      const transactions = isNewFormat ? responseBody.auctionTransactions : responseBody;
+
+      transactions.forEach((obj, index) => {
         obj.entryIdx = index + 1;
       });
-      setTableData(vasuliList.responseBody);
-      setTableDataFiltered(vasuliList.responseBody);
-      setCheckedEntries(Array(vasuliList.responseBody.length).fill(false));
+
+      const itemWiseTotals = isNewFormat
+        ? responseBody.itemTotals.map((item) => ({ name: item.name, quantity: item.quantity, bag: item.bags ?? 0 }))
+        : getItemWiseQuantity(transactions);
+      setItemTotals(itemWiseTotals);
+
+      setTableData(transactions);
+      setTableDataFiltered(transactions);
+      setCheckedEntries(Array(transactions.length).fill(false));
       let total = 0;
-      vasuliList.responseBody.forEach((element) => {
+      transactions.forEach((element) => {
         total += element.amount;
       });
       setTotal(total);
@@ -160,7 +172,7 @@ function AuctionEntries() {
   const find = (event) => {
     const search = event.target.value;
     setTableDataFiltered(
-      tableData.filter(
+      tableData?.filter(
         (elem) =>
           elem?.vyapariName?.toLowerCase().includes(search.toLowerCase()) ||
           elem?.kisanName?.toLowerCase().includes(search.toLowerCase()) ||
@@ -178,94 +190,145 @@ function AuctionEntries() {
     }
   };
 
+  const getItemWiseQuantity = (data) => {
+    const resultMap = {};
+
+    data.forEach((item) => {
+      const name = item.itemName;
+
+      if (!resultMap[name]) {
+        resultMap[name] = { quantity: 0, bag: 0 };
+      }
+
+      resultMap[name].quantity += item.quantity;
+      resultMap[name].bag += item.bag || 0;
+    });
+
+    return Object.keys(resultMap).map((key) => ({
+      name: key,
+      quantity: resultMap[key].quantity,
+      bag: resultMap[key].bag,
+    }));
+  };
+
   return (
     <>
       <div className={styles.container}>
-        <h1>AUCTION ENTRIES</h1>
-        <form onSubmit={(e) => e.preventDefault()}>
-          {/* <div className={styles.row_two}> */}
-          <div className={styles.dateFields}>
-            <div className={styles.date}>
-              <Controller
-                name="fromDate"
-                control={control}
-                rules={{ required: "Enter From Date" }}
-                defaultValue=""
-                render={({ field }) => <TextField {...field} label="FROM DATE" variant="outlined" type="date" />}
-              />
-              <p className="error">{errors.fromDate?.message}</p>
+        <div className={styles.headerComponent}>
+          <div className={styles.left}>
+            <h1>AUCTION ENTRIES</h1>
+            <form onSubmit={(e) => e.preventDefault()}>
+              {/* <div className={styles.row_two}> */}
+              <div className={styles.dateFields}>
+                <div className={styles.date}>
+                  <Controller
+                    name="fromDate"
+                    control={control}
+                    rules={{ required: "Enter From Date" }}
+                    defaultValue=""
+                    render={({ field }) => <TextField {...field} label="FROM DATE" variant="outlined" type="date" />}
+                  />
+                  <p className="error">{errors.fromDate?.message}</p>
+                </div>
+                <Autocomplete
+                  disablePortal
+                  options={tabletList}
+                  getOptionLabel={(option) => option.name} // Display the "name" property
+                  sx={{ width: 300 }}
+                  value={selectedTablet}
+                  onChange={(event, newValue) => setSelectedTablet(newValue)}
+                  renderInput={(params) => <TextField {...params} label="TABLET" />}
+                />
+                <h2 className={styles.auctionTotal}>
+                  <b>TOTAL:{Number(total).toFixed(0)}</b>
+                </h2>
+              </div>
+              {/* </div> */}
+              <div className={styles.btns}>
+                <Button variant="contained" color="success" type="button" onClick={() => fetch_auctionEntriesList()}>
+                  FETCH
+                </Button>
+                &nbsp;
+                <Button variant="contained" color="secondary" type="button" onClick={() => edit()}>
+                  EDIT
+                </Button>
+                &nbsp;
+                <Button variant="contained" color="success" type="button" onClick={printLedger} className={styles.print_btn}>
+                  PRINT
+                </Button>
+                <ReactToPrint
+                  trigger={() => <button style={{ display: "none" }} ref={triggerRef}></button>}
+                  content={() => componentRef.current}
+                />
+              </div>
+            </form>
+            <div style={{ display: "flex" }}>
+              <div className={styles.search}>
+                <TextField
+                  fullWidth
+                  type="number"
+                  size="small"
+                  label="SEARCH BY IDX"
+                  variant="outlined"
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                  }}
+                  onChange={findById}
+                />
+              </div>
+              <div className={styles.search}>
+                <TextField
+                  fullWidth
+                  type="text"
+                  size="small"
+                  label="SEARCH"
+                  variant="outlined"
+                  inputProps={{
+                    style: {
+                      textTransform: "uppercase", // Ensure the input content is transformed
+                    },
+                  }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon />
+                      </InputAdornment>
+                    ),
+                  }}
+                  onChange={find}
+                />
+              </div>
             </div>
-            <Autocomplete
-              disablePortal
-              options={tabletList}
-              getOptionLabel={(option) => option.name} // Display the "name" property
-              sx={{ width: 300 }}
-              value={selectedTablet}
-              onChange={(event, newValue) => setSelectedTablet(newValue)}
-              renderInput={(params) => <TextField {...params} label="TABLET" />}
-            />
-            <h2 className={styles.auctionTotal}>
-              <b>TOTAL:{Number(total).toFixed(0)}</b>
-            </h2>
           </div>
-          {/* </div> */}
-          <div className={styles.btns}>
-            <Button variant="contained" color="success" type="button" onClick={() => fetch_auctionEntriesList()}>
-              FETCH
-            </Button>
-            &nbsp;
-            <Button variant="contained" color="secondary" type="button" onClick={() => edit()}>
-              EDIT
-            </Button>
-            &nbsp;
-            <Button variant="contained" color="success" type="button" onClick={printLedger} className={styles.print_btn}>
-              PRINT
-            </Button>
-            <ReactToPrint
-              trigger={() => <button style={{ display: "none" }} ref={triggerRef}></button>}
-              content={() => componentRef.current}
-            />
-          </div>
-        </form>
-        <div style={{ display: "flex" }}>
-          <div className={styles.search}>
-            <TextField
-              fullWidth
-              type="number"
-              size="small"
-              label="SEARCH BY IDX"
-              variant="outlined"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-              }}
-              onChange={findById}
-            />
-          </div>
-          <div className={styles.search}>
-            <TextField
-              fullWidth
-              type="text"
-              size="small"
-              label="SEARCH"
-              variant="outlined"
-              inputProps={{
-                style: {
-                  textTransform: "uppercase", // Ensure the input content is transformed
-                },
-              }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-              }}
-              onChange={find}
-            />
+          <div className={styles.right}>
+            <div className={styles.summaryCard}>
+              {itemTotals && itemTotals.length > 0 ? (
+                <table className={styles.summaryTable}>
+                  <thead>
+                    <tr>
+                      <th>ITEM</th>
+                      <th>QUANTITY</th>
+                      <th>BAG</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itemTotals.map((item, index) => (
+                      <tr key={index}>
+                        <td>{item.name}</td>
+                        <td>{item.quantity}</td>
+                        <td>{item.bag}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className={styles.noData}>No item totals available</p>
+              )}
+            </div>
           </div>
         </div>
         <div>
@@ -283,7 +346,7 @@ function AuctionEntries() {
       </div>
       <div>
         {/* {showAuctionEdit && <AuctionEdit/>} */}
-        <AuctionEdit open={showAuctionEdit} onClose={(refreshTable) => handleToClose(refreshTable)} auctionToEdit={auctionToEdit} toggleLoading={changeLoading}/>
+        <AuctionEdit open={showAuctionEdit} onClose={(refreshTable) => handleToClose(refreshTable)} auctionToEdit={auctionToEdit} toggleLoading={changeLoading} />
       </div>
     </>
   );
