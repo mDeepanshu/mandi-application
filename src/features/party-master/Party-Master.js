@@ -9,8 +9,8 @@ import PartyPrint from "../../dialogs/party-print/party-print-dialog";
 import ReactToPrint from "react-to-print";
 import { useOutletContext } from "react-router-dom";
 
-const PARTY_COLUMNS = ["INDEX", "CONTACT", "ID NO", "PARTY NAME", "OWED AMOUNT", "MAX LOAN DAYS", "Last Vasuli Date", "Ledger Order", "Auto Ledger", "Days Exceded", "PARTY TYPE", "PARTY CODE", "EDIT"];
-const PARTY_KEYS = ["index", "contact", "idNo", "name", "owedAmount", "maxLoanDays", "lastVasuliDate", "ledgerOrder", "autoLedger", "daysExceded", "partyType", "partyCode", "edit"];
+const PARTY_COLUMNS = ["INDEX", "PHOTO", "CONTACT", "ID NO", "PARTY NAME", "OWED AMOUNT", "MAX LOAN DAYS", "Last Vasuli Date", "Ledger Order", "Auto Ledger", "Days Exceded", "PARTY TYPE", "PARTY CODE", "EDIT"];
+const PARTY_KEYS = ["index", "photo", "contact", "idNo", "name", "owedAmount", "maxLoanDays", "lastVasuliDate", "ledgerOrder", "autoLedger", "daysExceded", "partyType", "partyCode", "edit"];
 
 // Columns that get a clickable sort arrow in the header
 const SORTABLE_KEYS = ["contact", "idNo", "name", "owedAmount", "maxLoanDays", "lastVasuliDate", "ledgerOrder", "autoLedger", "daysExceded", "partyType", "partyCode"];

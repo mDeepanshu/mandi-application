@@ -1,6 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import {
+  Avatar,
   Button,
   Dialog,
   DialogActions,
@@ -13,12 +14,19 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Stack,
   TextField,
+  Typography,
   useMediaQuery,
 } from "@mui/material";
-import { AddCircleOutline, Close, Save } from "@mui/icons-material";
-import { addPartyGlobal, editPartyGlobal } from "../../gateway/party-master-apis";
+import { AddCircleOutline, Close, DeleteOutline, PhotoCamera, Save } from "@mui/icons-material";
+import { addPartyGlobal, deletePartyPhoto, editPartyGlobal, uploadPartyPhoto } from "../../gateway/party-master-apis";
+import { compressImage, initialsOf } from "../../shared/utils/compress-image";
 import config from "../../constants/config";
+
+// Photo edits are tracked separately from the form: "unchanged" makes no photo call,
+// "changed" uploads after the party is saved, "removed" deletes it.
+const PHOTO_UNCHANGED = { status: "unchanged", base64: null, previewUrl: null };
 
 // PATCH /party only writes owed_amount on the hmb backend (and never writes party_code),
 // so owed amount is shown on hmb only and party code is not offered for editing at all.
@@ -83,25 +91,58 @@ const buildEditPayload = (party, values) => {
 const PartyFormDialog = ({ open, onClose, party, existingParties = [], onSaved, snackbarChange }) => {
   const isSmallScreen = useMediaQuery("(max-width:600px)");
   const isEdit = !!party;
+  const fileInputRef = useRef(null);
+  const [photo, setPhoto] = useState(PHOTO_UNCHANGED);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const {
     handleSubmit,
     control,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
     reset,
   } = useForm({ defaultValues: EMPTY_PARTY });
 
   const isKisan = watch("partyType") === "KISAN";
+  const nameValue = watch("name");
 
   // Load the party being edited, or a clean form for a new one, every time the dialog opens
   useEffect(() => {
-    if (open) reset(party ? toFormValues(party) : EMPTY_PARTY);
+    if (open) {
+      reset(party ? toFormValues(party) : EMPTY_PARTY);
+      setPhoto(PHOTO_UNCHANGED);
+    }
   }, [open, party, reset]);
+
+  const shownPhoto = photo.status === "changed" ? photo.previewUrl : photo.status === "removed" ? null : party?.photoUrl || null;
 
   const handleClose = () => {
     if (isSubmitting) return;
     onClose();
+  };
+
+  const onPhotoPicked = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // let the same file be picked again later
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const { base64, previewUrl } = await compressImage(file);
+      setPhoto({ status: "changed", base64, previewUrl });
+    } catch (error) {
+      snackbarChange({ open: true, alertType: "error", alertMsg: "COULD NOT READ THIS PHOTO, TRY ANOTHER" });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const removePhoto = () => setPhoto(party?.photoUrl ? { status: "removed", base64: null, previewUrl: null } : PHOTO_UNCHANGED);
+
+  // Runs after the party itself is saved; a failure here never undoes the party save. Returns true if it worked.
+  const savePhoto = async (partyId) => {
+    if (photo.status === "changed") return String((await uploadPartyPhoto(partyId, photo.base64))?.responseCode) === "200";
+    if (photo.status === "removed") return String((await deletePartyPhoto(partyId))?.responseCode) === "200";
+    return true;
   };
 
   const isDuplicate = (values) => {
@@ -119,15 +160,38 @@ const PartyFormDialog = ({ open, onClose, party, existingParties = [], onSaved, 
     }
     const failMsg = isEdit ? "FAILED TO SAVE PARTY" : "FAILED TO ADD PARTY";
     try {
-      const result = isEdit ? await editPartyGlobal(buildEditPayload(party, values)) : await addPartyGlobal(buildAddPayload(values));
-      const success = String(result?.responseCode) === (isEdit ? "200" : "201");
-      if (success) {
-        onClose();
-        onSaved?.();
-        snackbarChange({ open: true, alertType: "success", alertMsg: isEdit ? "EDIT SUCCESS" : "PARTY ADDED" });
+      // 1. Save the party itself (skipped on edit when only the photo changed)
+      let partyId;
+      if (isEdit) {
+        partyId = party.partyId;
+        if (isDirty || photo.status === "unchanged") {
+          const result = await editPartyGlobal(buildEditPayload(party, values));
+          if (String(result?.responseCode) !== "200") {
+            snackbarChange({ open: true, alertType: "error", alertMsg: result?.responseBody || failMsg });
+            return;
+          }
+        }
       } else {
-        snackbarChange({ open: true, alertType: "error", alertMsg: result?.responseBody || failMsg });
+        const payload = buildAddPayload(values);
+        partyId = payload[0].partyId; // the app creates the id, so the photo can use it straight away
+        const result = await addPartyGlobal(payload);
+        if (String(result?.responseCode) !== "201") {
+          snackbarChange({ open: true, alertType: "error", alertMsg: result?.responseBody || failMsg });
+          return;
+        }
       }
+
+      // 2. Then the photo; the party is already saved, so a photo failure is only a warning
+      const photoSaved = await savePhoto(partyId);
+
+      onClose();
+      onSaved?.();
+      const savedMsg = isEdit ? "EDIT SUCCESS" : "PARTY ADDED";
+      snackbarChange(
+        photoSaved
+          ? { open: true, alertType: "success", alertMsg: savedMsg }
+          : { open: true, alertType: "warning", alertMsg: `${savedMsg}, BUT PHOTO NOT SAVED. EDIT THE PARTY TO TRY AGAIN` }
+      );
     } catch (error) {
       snackbarChange({ open: true, alertType: "error", alertMsg: failMsg });
     }
@@ -144,6 +208,37 @@ const PartyFormDialog = ({ open, onClose, party, existingParties = [], onSaved, 
         </DialogTitle>
         <DialogContent dividers>
           <Grid container spacing={2}>
+            {/* Profile photo (optional) */}
+            <Grid item xs={12}>
+              <Stack direction="row" alignItems="center" gap={2}>
+                <Avatar src={shownPhoto || undefined} alt={nameValue || "Party photo"} sx={{ width: 72, height: 72, fontSize: 26 }}>
+                  {initialsOf(nameValue)}
+                </Avatar>
+                <Stack gap={0.5} alignItems="flex-start">
+                  <Stack direction="row" gap={1} flexWrap="wrap">
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<PhotoCamera />}
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={photoBusy || isSubmitting}
+                    >
+                      {photoBusy ? "Processing..." : shownPhoto ? "Change Photo" : "Add Photo"}
+                    </Button>
+                    {shownPhoto && (
+                      <Button size="small" color="error" startIcon={<DeleteOutline />} onClick={removePhoto} disabled={photoBusy || isSubmitting}>
+                        Remove
+                      </Button>
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    Optional · camera or gallery
+                  </Typography>
+                </Stack>
+                {/* No `capture` attribute: on phones that would open only the camera; without it the user can choose camera or gallery */}
+                <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={onPhotoPicked} />
+              </Stack>
+            </Grid>
             <Grid item xs={12}>
               <Controller
                 name="name"
@@ -251,7 +346,7 @@ const PartyFormDialog = ({ open, onClose, party, existingParties = [], onSaved, 
           <Button onClick={handleClose} disabled={isSubmitting}>
             Cancel
           </Button>
-          <Button type="submit" variant="contained" startIcon={isEdit ? <Save /> : <AddCircleOutline />} disabled={isSubmitting}>
+          <Button type="submit" variant="contained" startIcon={isEdit ? <Save /> : <AddCircleOutline />} disabled={isSubmitting || photoBusy}>
             {isSubmitting ? "Saving..." : isEdit ? "Save Changes" : "Add Party"}
           </Button>
         </DialogActions>

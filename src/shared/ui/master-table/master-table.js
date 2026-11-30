@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Paper } from "@mui/material";
 import { Delete, Edit, ArrowForwardIos, ArrowBackIos } from "@mui/icons-material";
-import { Button } from "@mui/material";
+import { Avatar, Button } from "@mui/material";
+import { initialsOf } from "../../utils/compress-image";
 import { Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
 import styles from "./masterTable.module.css";
 import Pagination from "@mui/material/Pagination";
@@ -289,6 +290,13 @@ function MasterTable(props) {
                               >
                                 REJECT
                               </Button>
+                            );
+                          case "photo":
+                            // Party avatar; lazy so only rows on screen download a photo, initials when there's none
+                            return (
+                              <Avatar src={rowData.photoUrl || undefined} alt={rowData.name} imgProps={{ loading: "lazy" }} sx={{ width: 36, height: 36, fontSize: 14 }}>
+                                {initialsOf(rowData.name)}
+                              </Avatar>
                             );
                           case "index":
                             return (page - 1) * paginationLength + index + 1;
