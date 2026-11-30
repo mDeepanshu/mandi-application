@@ -29,6 +29,7 @@ jobs:
           REACT_APP_API_URL='${{ secrets.REACT_APP_API_URL }}'
           REACT_APP_LAMBDA_API_URL='${{ secrets.REACT_APP_LAMBDA_API_URL }}'
           REACT_APP_PASS='${{ secrets.REACT_APP_PASS }}'
+          REACT_APP_MANDI_CLIENT='hmb'
           ENVEOF
 
       # CI=false: react-scripts treats lint warnings as errors when CI is set.

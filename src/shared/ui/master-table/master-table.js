@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper } from "@mui/material";
+import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Paper } from "@mui/material";
 import { Delete, Edit, ArrowForwardIos, ArrowBackIos } from "@mui/icons-material";
 import { Button } from "@mui/material";
 import { Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
@@ -72,6 +72,11 @@ function MasterTable(props) {
   };
 
   const editFromTable = (index) => {
+    // Optional: let the parent open its own edit UI with the clicked row
+    if (props.onEditRow) {
+      props.onEditRow(allTableData[index], index);
+      return;
+    }
     if (props.editKisanTable) {
       props.editKisanTable(index);
       return;
@@ -220,11 +225,24 @@ function MasterTable(props) {
           <Table stickyHeader aria-label="simple table">
             <TableHead>
               <TableRow>
-                {columns.map((row, index) => (
-                  <TableCell align="left" key={index}>
-                    <b>{row}</b>
-                  </TableCell>
-                ))}
+                {columns.map((row, index) => {
+                  // Optional header sorting: parent passes sortableKeys, sortBy ({ key, direction }) and onSort(key),
+                  // and is responsible for sorting the tableData it passes in.
+                  const colKey = keyArray[index];
+                  const sortable = props.onSort && props.sortableKeys?.includes(colKey);
+                  const active = sortable && props.sortBy?.key === colKey;
+                  return (
+                    <TableCell align="left" key={index} sortDirection={active ? props.sortBy.direction : false}>
+                      {sortable ? (
+                        <TableSortLabel active={active} direction={active ? props.sortBy.direction : "asc"} onClick={() => props.onSort(colKey)}>
+                          <b>{row}</b>
+                        </TableSortLabel>
+                      ) : (
+                        <b>{row}</b>
+                      )}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             </TableHead>
             <TableBody>
