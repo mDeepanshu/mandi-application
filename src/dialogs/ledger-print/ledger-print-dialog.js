@@ -130,7 +130,7 @@ const LedgerPrint = forwardRef((props, ref) => {
                                 <td align="left">{new Date(row.date).toLocaleString('en-IN', dateFormat)}</td>
                                 <td align="right">{getHindiName(row.itemName)}</td>
                                 <td align="right">{isNaN(parseFloat(row.quantity)) ? "" : parseFloat(row.quantity)}</td>
-                                <td align="right">{row.cr}</td>
+                                <td align="right">{Number(row.cr) === 0 ? "" : row.cr}</td>
                                 <td align="right">{row.dr}</td>
                             </tr>
                     })}

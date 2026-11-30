@@ -330,6 +330,10 @@ function MasterTable(props) {
                             if (rowData.date === "TOTAL") return <b>{rowData.dr}</b>;
                             if (Number(rowData.cr)) return <span className={styles.creditAmount}>{rowData.cr}</span>;
                             return Number(rowData.dr) ? <span className={styles.debitAmount}>{rowData.dr}</span> : rowData.dr;
+                          case "cr":
+                            // Hide zero credits on the ledger; show only actual payments.
+                            if (rowData[key] !== "" && rowData[key] != null && Number(rowData[key]) === 0) return "";
+                            return rowData.date === "TOTAL" ? <b>{rowData[key]}</b> : rowData[key];
                           case "quantity":
                             if (rowData.date === "TOTAL") return <b>{rowData[key]}</b>;
                             return isNaN(parseFloat(rowData[key])) ? rowData[key] : parseFloat(rowData[key]);
