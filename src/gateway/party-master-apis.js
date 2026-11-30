@@ -22,6 +22,26 @@ export const editPartyGlobal = async (data) => {
     }
 };
 
+// PUT /party/photo — image is base64 JPEG (no "data:" prefix), already compressed by compressImage()
+export const uploadPartyPhoto = async (partyId, image) => {
+    try {
+        const response = await axiosHttp.put('/party/photo', { partyId, image });
+        return response.data;
+    } catch (error) {
+        console.error('Error uploading party photo:', error);
+    }
+};
+
+// DELETE /party/photo — removing a photo that isn't there still succeeds
+export const deletePartyPhoto = async (partyId) => {
+    try {
+        const response = await axiosHttp.delete('/party/photo', { params: { partyId } });
+        return response.data;
+    } catch (error) {
+        console.error('Error deleting party photo:', error);
+    }
+};
+
 export const getPartyGlobal = async () => {
     try {
         const response = await axiosHttp.get('party/listAllParties');

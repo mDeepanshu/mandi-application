@@ -11,9 +11,14 @@ function SnackbarGlobal({snackbarData}) {
         alertMsg: ""
     });
 
+    // Bumped per message so the Snackbar remounts and restarts its 4s timer; otherwise a message
+    // that arrives while an older one is showing gets hidden by the older message's timer.
+    const [messageKey, setMessageKey] = useState(0);
+
     useEffect(()=>{
         if (snackbarData) {
             setAlertData(snackbarData);
+            setMessageKey((key) => key + 1);
         }
     },[snackbarData])
 
@@ -31,6 +36,7 @@ function SnackbarGlobal({snackbarData}) {
     return (
         <div>
             <Snackbar
+                key={messageKey}
                 open={alertData.open}
                 autoHideDuration={4000}
                 anchorOrigin={{ vertical: "top", horizontal: "right" }} // Change position
