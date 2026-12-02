@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import {
-  Avatar,
   Button,
   Dialog,
   DialogActions,
@@ -23,7 +22,8 @@ import {
 } from "@mui/material";
 import { AddCircleOutline, Close, DeleteOutline, PhotoCamera, Save } from "@mui/icons-material";
 import { addPartyGlobal, deletePartyPhoto, editPartyGlobal, uploadPartyPhoto } from "../../gateway/party-master-apis";
-import { compressImage, initialsOf } from "../../shared/utils/compress-image";
+import { compressImage } from "../../shared/utils/compress-image";
+import PhotoAvatar from "../../shared/ui/photo-avatar/photo-avatar";
 
 // Photo edits are tracked separately from the form: "unchanged" makes no photo call,
 // "changed" uploads after the party is saved, "removed" deletes it.
@@ -220,9 +220,8 @@ const PartyFormDialog = ({ open, onClose, party, existingParties = [], onSaved, 
             {/* Profile photo (optional) */}
             <Grid item xs={12}>
               <Stack direction="row" alignItems="center" gap={2}>
-                <Avatar src={shownPhoto || undefined} alt={nameValue || "Party photo"} sx={{ width: 72, height: 72, fontSize: 26 }}>
-                  {initialsOf(nameValue)}
-                </Avatar>
+                {/* Click the photo to see it larger */}
+                <PhotoAvatar src={shownPhoto} name={nameValue} size={72} fontSize={26} />
                 <Stack gap={0.5} alignItems="flex-start">
                   <Stack direction="row" gap={1} flexWrap="wrap">
                     <Button
