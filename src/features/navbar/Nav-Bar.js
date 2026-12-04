@@ -42,9 +42,10 @@ const remainingCrateItems = [
   { name: "pending-crate", label: "Pending Crate" },
 ];
 
-const crateCommonItems = [
-  { name: "party-master", label: "Party Master" },
-];
+// The HMB crate build (REACT_APP_MANDI_CLIENT=hmb) has no Party Master: this
+// one writes HIS's party fields, and HMB parties are edited in HMB's own app.
+const crateCommonItems =
+  (process.env.REACT_APP_MANDI_CLIENT || "").toLowerCase() === "hmb" ? [] : [{ name: "party-master", label: "Party Master" }];
 
 const navItemsMain = [
   { name: "vyapari-bill", label: "Vyapari Bill" },

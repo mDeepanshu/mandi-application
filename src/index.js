@@ -36,6 +36,8 @@ const isMainApp = hostname.includes("mandiapplication");
 const isVercelPreview = hostname.includes("vercel.app") || false;
 const isLocalhost = hostname.includes("localhost") || false;
 const isCrateModule = hostname.includes("crate");
+// Set at build time for the HMB crate app (see firebase.json / .firebaserc).
+const isHmbBuild = (process.env.REACT_APP_MANDI_CLIENT || "").toLowerCase() === "hmb";
 
 let childrenRoutes = [];
 let variant = "main-app";
@@ -102,7 +104,9 @@ else if (isCrateModule) {
     { path: "crate-vasuli-sheet", element: <CrateVasuliSheet /> },
     { path: "crate-vasuli-list", element: <CrateVasuliList /> },
     { path: "auction-crate-list", element: <AuctionCrateList /> },
-    { path: "party-master", element: <PartyMaster /> },
+    // HMB's crate app is this (HIS) build pointed at HMB's API, and this Party
+    // Master writes HIS's party fields; HMB parties are edited in HMB's own app.
+    ...(isHmbBuild ? [] : [{ path: "party-master", element: <PartyMaster /> }]),
   ];
   variant = "crate-app";
 }
