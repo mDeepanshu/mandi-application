@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { updateCrateSummary } from "../../../../gateway/crateModule/first-entry-api";
+import { updateCrateEntry } from "../../../../gateway/crateModule/first-entry-api";
 import styles from "../../crate-dialog.module.css";
 
-// Edits a single log entry: its count can be re-split across crate types, but
-// the total must stay equal to that entry's count.
+// Edits a single entry: its count can be re-split across crate types, but the
+// total must stay equal to that entry's count. Other entries are untouched.
 export default function EditDialog({
   data,
   crate,
@@ -77,32 +77,22 @@ export default function EditDialog({
       return;
     }
 
-    // The API takes the vyapari's per-type totals for the day, so start from
-    // those, take this entry's count out of its type, then add the edited rows.
-    const counts = new Map();
-    (data?.crates || []).forEach((c) => {
-      const id = Number(c.crate_id);
-      counts.set(id, (counts.get(id) || 0) + (Number(c.crate_count) || 0));
-    });
-    const entryCrateId = Number(crate.crate_id);
-    counts.set(entryCrateId, (counts.get(entryCrateId) || 0) - originalTotal);
-    rows.forEach((r) => {
-      const id = Number(r.crate_id);
-      counts.set(id, (counts.get(id) || 0) + (r.crate_count || 0));
-    });
-
+    // Replace just this entry with the edited rows. (Sending day totals to
+    // PUT /crate/summary merged every other entry of the same crate type.)
     const payload = {
-      vyapariId: String(data.vyapari_id),
-      date,
-      crates: [...counts].map(([crate_id, count]) => ({ crate_id, count })),
+      id: entry.id,
+      crates: rows.map((r) => ({
+        crate_id: Number(r.crate_id),
+        count: r.crate_count || 0,
+      })),
     };
 
     setSaving(true);
     try {
-      await updateCrateSummary(payload);
+      await updateCrateEntry(payload);
       onSaved();
     } catch (err) {
-      console.error("Error updating crate summary:", err);
+      console.error("Error updating crate entry:", err);
       setError("Something went wrong while saving. Please try again.");
     } finally {
       setSaving(false);
