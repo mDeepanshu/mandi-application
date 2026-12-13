@@ -41,6 +41,11 @@ const CrateField = ({
   size = "small",
 }) => {
   const timerRef = useRef(null);
+  // The suggestion the user moved to with the arrow keys (or PageUp/Down,
+  // Home/End) in the open list. Auto-highlighting doesn't count: the list
+  // opens on focus with its first option highlighted, and empty + Enter must
+  // still step back.
+  const keyboardPickRef = useRef(null);
 
   const cancelTimer = () => {
     clearTimeout(timerRef.current);
@@ -53,6 +58,7 @@ const CrateField = ({
     onInputChange(text);
     if (reason !== "input") return;
 
+    keyboardPickRef.current = null;
     cancelTimer();
     if (value) onChange(null);
 
@@ -74,6 +80,19 @@ const CrateField = ({
 
   const handleKeyDown = (event) => {
     if (event.key !== "Enter") return;
+
+    // A suggestion picked with the arrow keys wins, even with nothing typed
+    // (navigating the list doesn't change the input text). Handled here rather
+    // than by Autocomplete so Enter on the already-selected crate still moves on.
+    const picked = keyboardPickRef.current;
+    if (picked) {
+      event.preventDefault();
+      event.defaultMuiPrevented = true;
+      keyboardPickRef.current = null;
+      cancelTimer();
+      onChange(picked);
+      return;
+    }
 
     // Empty field + Enter → let the parent step back to the previous field.
     if (!norm(inputValue)) {
@@ -114,6 +133,12 @@ const CrateField = ({
         onChange(crate);
       }}
       onKeyDown={handleKeyDown}
+      onHighlightChange={(event, option, reason) => {
+        keyboardPickRef.current = reason === "keyboard" ? option : null;
+      }}
+      onClose={() => {
+        keyboardPickRef.current = null;
+      }}
       getOptionLabel={(c) => `${c.crate_no} | ${c.crate_name}`}
       filterOptions={(options, state) => {
         const query = norm(state.inputValue);
