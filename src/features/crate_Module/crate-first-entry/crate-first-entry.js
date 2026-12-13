@@ -5,6 +5,7 @@ import EditDialog from "./dialog/crate-first-edit-dialog";
 import styles from "./crate-first-entry.module.css";
 import { Edit, Print } from "@mui/icons-material";
 import { getCrateSummaryByDate } from "../../../gateway/crateModule/first-entry-api";
+import { getAllPartyList } from "../../../gateway/comman-apis";
 import { dateTimeFormat } from "../../../constants/config";
 
 const getTodayDate = () => {
@@ -21,13 +22,22 @@ export default function CrateManagement() {
   const [search, setSearch] = useState("");
   const [sortOrder, setSortOrder] = useState("asc");
   const [crateTypes, setCrateTypes] = useState([]);
+  // party_id -> display idNo. The summary API sends only the internal
+  // vyapari_id, so the ID the user knows comes from the cached party list.
+  const [idNoByPartyId, setIdNoByPartyId] = useState(() => new Map());
   // Date the loaded data belongs to (the picker can change after Fetch).
   const [fetchedDate, setFetchedDate] = useState(null);
   const printRef = useRef(null);
 
+  const idNoOf = (row) => String(idNoByPartyId.get(String(row.vyapari_id)) ?? "");
+
+  const term = search.trim().toLowerCase();
   const visibleData = data
-    ?.filter((row) =>
-      row.vyapari_name?.toLowerCase().includes(search.trim().toLowerCase())
+    ?.filter(
+      (row) =>
+        !term ||
+        row.vyapari_name?.toLowerCase().includes(term) ||
+        idNoOf(row).includes(term)
     )
     .flatMap((row) =>
       (row.crates || []).flatMap((crate) =>
@@ -70,6 +80,11 @@ export default function CrateManagement() {
   // All crate types from the master, for the edit dialog's type dropdown.
   useEffect(() => {
     getCrateMasterData().then((res) => setCrateTypes(res?.responseBody || []));
+    getAllPartyList("VYAPARI").then((res) =>
+      setIdNoByPartyId(
+        new Map((res?.responseBody || []).map((p) => [String(p.partyId), p.idNo]))
+      )
+    );
   }, []);
 
   const fetchData = () => {
@@ -101,7 +116,7 @@ export default function CrateManagement() {
           <input
             type="text"
             className={styles.searchInput}
-            placeholder="Search vyapari…"
+            placeholder="Search vyapari name or ID…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -143,6 +158,7 @@ export default function CrateManagement() {
         <table className={styles.table}>
           <thead>
             <tr>
+              <th>Vyapari ID</th>
               <th>Vyapari</th>
               <th>Crate Type</th>
               <th>Count</th>
@@ -154,6 +170,9 @@ export default function CrateManagement() {
           <tbody>
             {visibleData?.map(({ row, crate, entry }) => (
               <tr key={entry.id}>
+                <td className={styles.idCell}>
+                  {idNoOf(row) || <span className={styles.muted}>—</span>}
+                </td>
                 <td className={styles.nameCell}>{row.vyapari_name}</td>
                 <td>{crate.crate_name}</td>
                 <td>{entry.count}</td>

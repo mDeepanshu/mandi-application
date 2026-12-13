@@ -243,6 +243,16 @@
   white-space: nowrap;
 }
 
+.idCell {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.muted {
+  color: #94a3b8;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
