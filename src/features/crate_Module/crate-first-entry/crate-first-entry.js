@@ -27,7 +27,12 @@ export default function CrateManagement() {
   const [idNoByPartyId, setIdNoByPartyId] = useState(() => new Map());
   // Date the loaded data belongs to (the picker can change after Fetch).
   const [fetchedDate, setFetchedDate] = useState(null);
+  // Row highlighted with the arrow keys, by entry id so it stays on the same
+  // entry across a re-fetch or re-sort.
+  const [activeId, setActiveId] = useState(null);
   const printRef = useRef(null);
+  const searchRef = useRef(null);
+  const activeRowRef = useRef(null);
 
   const idNoOf = (row) => String(idNoByPartyId.get(String(row.vyapari_id)) ?? "");
 
@@ -49,6 +54,16 @@ export default function CrateManagement() {
         ? new Date(a.entry.created_at) - new Date(b.entry.created_at)
         : new Date(b.entry.created_at) - new Date(a.entry.created_at)
     );
+
+  // Like a dropdown: while searching, the first match is highlighted until the
+  // arrow keys move it.
+  const activeIndex = (() => {
+    if (!visibleData?.length) return -1;
+    const index =
+      activeId == null ? -1 : visibleData.findIndex((v) => v.entry.id === activeId);
+    if (index >= 0) return index;
+    return term ? 0 : -1;
+  })();
 
   // Print rows: one line per vyapari + crate type with counts summed,
   // sorted by vyapari name so the paper copy is easy to look up.
@@ -102,6 +117,59 @@ export default function CrateManagement() {
       .finally(() => setLoading(false));
   };
 
+  // Load today's summary on open, so the search can be used straight away.
+  useEffect(() => {
+    fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // On open and whenever the edit dialog closes: back to the top of the page
+  // and the search box, its text selected so the next vyapari can be typed
+  // straight over it.
+  useEffect(() => {
+    if (selected) return;
+    window.scrollTo({ top: 0 });
+    searchRef.current?.focus({ preventScroll: true });
+    searchRef.current?.select();
+  }, [selected]);
+
+  // Only a move made with the arrow keys scrolls the highlighted row into
+  // view; a re-fetch after saving must not pull the page back down.
+  const scrollToActiveRef = useRef(false);
+  useEffect(() => {
+    if (!scrollToActiveRef.current) return;
+    scrollToActiveRef.current = false;
+    activeRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
+
+  const openEdit = (item) => {
+    setActiveId(item.entry.id);
+    setSelected(item);
+  };
+
+  // ↑ / ↓ move the highlight through the table, Enter edits that entry.
+  const handleSearchKeyDown = (e) => {
+    const count = visibleData?.length || 0;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!count) return;
+      e.preventDefault();
+      const next =
+        e.key === "ArrowDown"
+          ? Math.min(activeIndex + 1, count - 1)
+          : Math.max(activeIndex - 1, 0);
+      if (next === activeIndex) {
+        // already at the end: just bring it back into view
+        activeRowRef.current?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      scrollToActiveRef.current = true;
+      setActiveId(visibleData[next].entry.id);
+    } else if (e.key === "Enter" && activeIndex >= 0) {
+      e.preventDefault();
+      openEdit(visibleData[activeIndex]);
+    }
+  };
+
   return (
     <div className={styles.page}>
       <div className={styles.header}>
@@ -114,11 +182,17 @@ export default function CrateManagement() {
 
         <div className={styles.toolbar}>
           <input
+            ref={searchRef}
             type="text"
             className={styles.searchInput}
             placeholder="Search vyapari name or ID…"
+            title="↑ ↓ to pick a row, Enter to edit it"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActiveId(null);
+            }}
+            onKeyDown={handleSearchKeyDown}
           />
           <select
             className={styles.sortSelect}
@@ -138,7 +212,10 @@ export default function CrateManagement() {
           />
           <button
             className={styles.fetchBtn}
-            onClick={fetchData}
+            onClick={() => {
+              fetchData();
+              searchRef.current?.focus();
+            }}
             disabled={loading || !summaryDate}
           >
             {loading ? "Fetching…" : "Fetch"}
@@ -168,8 +245,18 @@ export default function CrateManagement() {
           </thead>
 
           <tbody>
-            {visibleData?.map(({ row, crate, entry }) => (
-              <tr key={entry.id}>
+            {visibleData?.map(({ row, crate, entry }, index) => (
+              <tr
+                key={entry.id}
+                ref={index === activeIndex ? activeRowRef : undefined}
+                className={index === activeIndex ? styles.activeRow : undefined}
+                aria-selected={index === activeIndex}
+                onClick={() => {
+                  // highlight it, and keep the keys working from the search box
+                  setActiveId(entry.id);
+                  searchRef.current?.focus();
+                }}
+              >
                 <td className={styles.idCell}>
                   {idNoOf(row) || <span className={styles.muted}>—</span>}
                 </td>
@@ -182,7 +269,7 @@ export default function CrateManagement() {
                 <td className={styles.actionCell}>
                   <button
                     className={styles.editBtn}
-                    onClick={() => setSelected({ row, crate, entry })}
+                    onClick={() => openEdit({ row, crate, entry })}
                     aria-label={`Edit crates for ${row.vyapari_name}`}
                   >
                     <Edit fontSize="small" />
@@ -254,6 +341,7 @@ export default function CrateManagement() {
           entry={selected.entry}
           crateTypes={crateTypes}
           date={summaryDate}
+          quickEntry
           onClose={() => setSelected(null)}
           onSaved={() => {
             setSelected(null);

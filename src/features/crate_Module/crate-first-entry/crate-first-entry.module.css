@@ -233,8 +233,22 @@
   transition: background 0.12s ease;
 }
 
+.table tbody tr {
+  cursor: pointer;
+}
+
 .table tbody tr:hover {
   background: #fafbfc;
+}
+
+/* Row picked with the arrow keys (or a click); Enter in the search edits it. */
+.table tbody tr.activeRow,
+.table tbody tr.activeRow:hover {
+  background: #dcfce7;
+}
+
+.table tbody tr.activeRow td:first-child {
+  box-shadow: inset 3px 0 0 #16a34a;
 }
 
 .nameCell {

@@ -39,6 +39,12 @@ const CrateField = ({
   onEmptyEnter,
   inputRef,
   size = "small",
+  label = "Crate Type",
+  placeholder,
+  error = false,
+  // Inline list by default. Inside a box that clips overflow (e.g. a dialog)
+  // pass false so the list renders over the page instead of being cut off.
+  disablePortal = true,
 }) => {
   const timerRef = useRef(null);
   // The suggestion the user moved to with the arrow keys (or PageUp/Down,
@@ -151,12 +157,14 @@ const CrateField = ({
       openOnFocus
       // Otherwise clearing the value mid-typing would also wipe the typed text.
       clearOnBlur={false}
-      disablePortal
+      disablePortal={disablePortal}
       sx={{ width: "100%" }}
       renderInput={(params) => (
         <TextField
           {...params}
-          label="Crate Type"
+          label={label}
+          placeholder={placeholder}
+          error={error}
           size={size}
           inputRef={inputRef}
           InputProps={{
