@@ -41,6 +41,24 @@ export const getAuctionCrateList = async (date) => {
   }
 };
 
+/**
+ * GET /crate/by-lots?ids=<auctionTransactionId>,...
+ * The crates issued with these auction lots (linked by lot id):
+ * [{ auction_transaction_id, id, crate_id, crate_name, crate_count }]
+ */
+export const getCratesByLots = async (ids = []) => {
+  if (!ids.length) return [];
+  try {
+    const response = await axiosHttp.get(`/crate/by-lots?ids=${ids.map(encodeURIComponent).join(",")}`, {
+      snackbar: { showOnError: true, errorMsg: "Failed to load the lots' crates" },
+    });
+    return response.data?.responseBody || [];
+  } catch (error) {
+    console.error("Error fetching crates by lots:", error);
+    throw error;
+  }
+};
+
 export const updateAuctionCrateEntry = async (payload) => {
   try {
     const response = await axiosHttp.put(`/crate/auction-entry`, payload, {

@@ -10,6 +10,8 @@ import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import { getAllPartyList, getItem } from "../../../gateway/comman-apis";
 import VyapariField from "../../elements/VyapariField";
+import LotCrateField, { useLotCrates, useLotCrateEdit } from "../../elements/LotCrateField";
+import { crateCountField } from "../../../constants/config";
 
 function SharedTable(props) {
   const [open, setOpen] = useState(false);
@@ -22,6 +24,8 @@ function SharedTable(props) {
   const [allTableData, setAllTableData] = useState([]);
   const [keyArray, setKeyArray] = useState([]);
   const [fieldDefinitions, setFieldDefinitions] = useState([]);
+  // every editable field; each row's dialog shows those that apply to it
+  const [baseFieldDefinitions, setBaseFieldDefinitions] = useState([]);
   const [sync, setSync] = useState({});
   const [openSync, setOpenSync] = useState(false);
   const [vyapariList, setVyapariList] = useState([]);
@@ -29,6 +33,9 @@ function SharedTable(props) {
   const [qty, setQty] = useState([]);
   const [qtyTotal, setQtyTotal] = useState(0);
   const [chungiTxn, setChungiTxn] = useState();
+  // A lot with bags is edited bag by bag (the ADD list) only when it has a
+  // bag-wise list; otherwise (always on HMB) its quantity is one plain value.
+  const [bagWiseMode, setBagWiseMode] = useState(false);
 
   const {
     control,
@@ -36,7 +43,18 @@ function SharedTable(props) {
     setValue,
     trigger,
     getValues,
+    watch,
   } = useForm();
+
+  // EDIT CRATES (props.crateEdit): change the lot's crates with the lot, as in
+  // Auction Entry's EDIT DATA. The lot's crates load when its dialog opens.
+  const { crateEdit, load: loadLotCrates } = useLotCrates(!!props.crateEdit);
+  const crate = useLotCrateEdit({
+    crateEdit,
+    editingRow: open ? tableData[editingIndex]?.[0] : null,
+    getValues,
+    watch,
+  });
   const [rowVariables, setRowVariables] = useState([]);
 
   const excludeArr = [
@@ -89,28 +107,15 @@ function SharedTable(props) {
   };
 
   const editFromTable = (index, tranIdx) => {
-    let isChungiTxn = false;
-    let fieldIndex;
-    if (tableData[index][0].bag == null) {
-      fieldIndex = fieldDefinitions.findIndex(obj => obj.name === "bag");
-      setChungiTxn(true);
-      isChungiTxn = true;
-      const findQtyIdx = fieldDefinitions.findIndex(obj => obj.name === "quantity");
-      const copiedFieldDefinitions = [...fieldDefinitions];
-      copiedFieldDefinitions[findQtyIdx].label = "NAG";
-      const updatedFieldDefinitions = copiedFieldDefinitions;
-      setFieldDefinitions(updatedFieldDefinitions);
-    }
-    else {
-      fieldIndex = fieldDefinitions.findIndex(obj => obj.name === "chungi");
-      setChungiTxn(false);
-      isChungiTxn = false;
-    }
-    if (fieldIndex !== -1) {
-      setFieldDefinitions(prev =>
-        prev.filter((_, i) => i !== fieldIndex)
-      );
-    }
+    // A lot without bags (NAG) has no BAG field and its quantity is the NAG;
+    // a lot with bags has no CHUNGI field. Built from the full list each time.
+    const isChungiTxn = tableData[index][0].bag == null;
+    setChungiTxn(isChungiTxn);
+    setFieldDefinitions(
+      baseFieldDefinitions
+        .filter((def) => def.name !== (isChungiTxn ? "bag" : "chungi"))
+        .map((def) => (isChungiTxn && def.name === "quantity" ? { ...def, label: "NAG" } : def))
+    );
 
     // for (let i = 0; i < tableData[index].length; i++) {
     //   const element = tableData[index][i];
@@ -118,6 +123,13 @@ function SharedTable(props) {
     // }
     tranIdx = 0;
     setEditingIndex(index);
+    const editRow = tableData[index]?.[tranIdx];
+    const isBagWise = !isChungiTxn && editRow?.bagWiseQuantityArray?.length > 0;
+    setBagWiseMode(isBagWise);
+    if (props.crateEdit) {
+      crate.reset(null);
+      loadLotCrates([editRow?.auctionTransactionId]);
+    }
     for (let int = 0; int < props.keyArray.length; int++) {
       if (!excludeArr.includes(props.keyArray[int]))
         if (keyArray[int] == "partyName") {
@@ -125,9 +137,18 @@ function SharedTable(props) {
           if (props.bill_vyapari_id) defaultOption = vyapariList.find((option) => option.partyId == props.bill_vyapari_id);
           else defaultOption = vyapariList.find((option) => option.name == tableData[index]?.[tranIdx]?.partyName);
           setValue("partyName", defaultOption || null);
-        } else if (keyArray[int] == "quantity" && !isChungiTxn) {
-          setQtyTotal(tableData?.[index]?.[tranIdx]?.[keyArray[int]]);
-          setQty(tableData?.[index]?.[tranIdx]?.bagWiseQuantityArray);
+        } else if (keyArray[int] === "quantity" && isBagWise) {
+          setQtyTotal(editRow?.[keyArray[int]]);
+          setQty(editRow?.bagWiseQuantityArray);
+          // the box is for the next bag's weight: start it empty, not with the
+          // previous lot's quantity (ADD would add that as a bag)
+          setValue("quantity", "");
+        } else if (keyArray[int] === "quantity" && !isChungiTxn) {
+          // Bags but no bag-wise list (HMB never has one): the quantity is a
+          // plain value, edited in the box. Leaving the box empty used to save
+          // the empty list's total, i.e. quantity 0.
+          setQty([]);
+          setValue("quantity", editRow?.quantity);
         } else setValue(keyArray[int], tableData[index]?.[tranIdx]?.[keyArray[int]]);
     }
     setOpen(true);
@@ -160,11 +181,15 @@ function SharedTable(props) {
         }
       }
       setFieldDefinitions(fields);
+      setBaseFieldDefinitions(fields);
     } else {
       setTableData([]);
       setAllTableData([]);
     }
-  }, [props]);
+  // only when the table itself changes: a page re-render (the loader) used to
+  // reset an open dialog's fields
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.tableData, props.columns, props.keyArray]);
 
   const handleChange = (event, value) => {
     setPage(value);
@@ -173,6 +198,20 @@ function SharedTable(props) {
 
   let throttleUpdateRecord = true;
   const updateRecord = async (saveAndReflect) => {
+    // A typed quantity (NAG, or a lot without a bag-wise list) must be there:
+    // an empty box would save quantity 0. Checked before the loader starts.
+    const typedQty = getValues("quantity");
+    if (!bagWiseMode && (String(typedQty ?? "").trim() === "" || isNaN(Number(typedQty)))) {
+      setSync({ syncSeverity: "error", syncStatus: `ENTER ${chungiTxn ? "NAG" : "QUANTITY"}` });
+      setOpenSync(true);
+      return;
+    }
+    // EDIT CRATES ticked: the split must add up to the NAG/BAG being saved
+    const crates = saveAndReflect ? crate.result() : {};
+    if (crates.error) {
+      crate.setError(crates.error);
+      return;
+    }
     if (!throttleUpdateRecord) return;
     throttleUpdateRecord = false;
     setTimeout(() => {
@@ -189,18 +228,25 @@ function SharedTable(props) {
       };
       changedValues.bagWiseQuantity = [];
       if (changedValues.chungi && changedValues.chungi !=0 ) changedValues.chungi = Number(changedValues.chungi);
-      if (!chungiTxn) {
+      if (bagWiseMode) {
         changedValues.bagWiseQuantity = qty;
         changedValues.quantity = qtyTotal;
+      } else if (!chungiTxn) {
+        // no bag-wise list: the quantity as typed
+        changedValues.quantity = Number(typedQty);
       }
       delete changedValues.auctionDate;
-      await updateAuctionTransaction(changedValues);
+      // the lot's new crates when EDIT CRATES is ticked; otherwise none are
+      // sent and the lot's crates move with it unchanged
+      delete changedValues.crates;
+      if (crates.edit?.editCrates) changedValues.crates = crates.edit.crates;
+      const saved = await updateAuctionTransaction(changedValues);
       props.refreshBill();
       handleClose();
       props.toggleLoading({ isLoading: false, message: "" });
       setSync({
-        syncSeverity: true ? "success" : "error",
-        syncStatus: true ? "EDIT SUCCESSFUL" : "EDIT UNSUCCESSFUL",
+        syncSeverity: saved ? "success" : "error",
+        syncStatus: saved ? "EDIT SUCCESSFUL" : "EDIT UNSUCCESSFUL",
       });
       setOpenSync(true);
     } else {
@@ -338,7 +384,7 @@ function SharedTable(props) {
         </TableBody>
       </Table>
       <div>
-        <Dialog open={open} onClose={handleClose}>
+        <Dialog open={open} onClose={handleClose} disableEscapeKeyDown={crate.dialogOpen}>
           <DialogTitle>EDIT DATA</DialogTitle>
           <DialogContent>
             <div className={styles.editForm}>
@@ -346,6 +392,20 @@ function SharedTable(props) {
                 if (fieldDef.name === "partyName") return <VyapariField name="partyName" control={control} errors={errors} size="small" />;
               })}
               {fieldDefinitions.map((fieldDef, index) => {
+                if (crate.editable && fieldDef.name === crateCountField) {
+                  return (
+                    <LotCrateField
+                      key={fieldDef.name}
+                      crate={crate}
+                      fieldDef={fieldDef}
+                      control={control}
+                      label={fieldDef.label.toUpperCase()}
+                      saveLabel="SAVE AND REFLECT"
+                      vyapariName={getValues("partyName")?.name}
+                      textFieldProps={{ type: "number", fullWidth: true }}
+                    />
+                  );
+                }
                 if (fieldDef.name !== "partyName") {
                   return (
                     <>
@@ -373,7 +433,7 @@ function SharedTable(props) {
                             //     : ""
                             // }
                             onKeyDown={(e) => {
-                              if (e.key === "Enter" && fieldDef.name === "quantity") {
+                              if (e.key === "Enter" && fieldDef.name === "quantity" && bagWiseMode) {
                                 //   e.preventDefault();
                                 newQty(e);
                               }
@@ -382,7 +442,7 @@ function SharedTable(props) {
                           />
                         )}
                       />
-                      {fieldDef.name === "quantity" && !chungiTxn && (
+                      {fieldDef.name === "quantity" && bagWiseMode && (
                         <div
                           style={{
                             display: "flex",

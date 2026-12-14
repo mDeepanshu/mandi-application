@@ -8,9 +8,10 @@ import styles from "./masterTable.module.css";
 import Pagination from "@mui/material/Pagination";
 import { useForm, Controller } from "react-hook-form";
 import { getAllPartyList } from "../../../gateway/comman-apis";
-import { dateFormat, dateTimeFormat } from "../../../constants/config";
+import { dateFormat, dateTimeFormat, crateCountField } from "../../../constants/config";
 import { useMediaQuery } from "@mui/material";
 import VyapariField from "../../elements/VyapariField";
+import LotCrateField, { useLotCrateEdit } from "../../elements/LotCrateField";
 
 function MasterTable(props) {
   const [open, setOpen] = useState(false);
@@ -55,7 +56,15 @@ function MasterTable(props) {
     setValue,
     trigger,
     getValues,
+    watch,
   } = useForm();
+
+  // Auction edit only (props.crateEdit): change the lot's crates with the lot.
+  const editingRow = editingIndex >= 0 ? allTableData?.[editingIndex] : null;
+  const crate = useLotCrateEdit({ crateEdit: props.crateEdit, editingRow, getValues, watch });
+  // A lot with bags is edited bag by bag (the ADD list) only when it has a
+  // bag-wise list; otherwise its quantity is one plain value.
+  const bagWiseMode = !!editingRow && editingRow.bag != null && editingRow.bagWiseQuantityArray?.length > 0;
 
   const handleClose = () => setOpen(false);
 
@@ -94,6 +103,8 @@ function MasterTable(props) {
       return;
     }
     setEditingIndex(index);
+    // reopening a row edited earlier in this dialog keeps its crate split
+    if (props.crateEdit) crate.reset(allTableData?.[index]);
     if (index != -1) {
       let fields = [];
       for (let int = 0; int < props.keyArray?.length; int++) {
@@ -174,9 +185,18 @@ function MasterTable(props) {
         } else if (keyArray[int] == "chungi" && props.editParty) {
           setValue("chungi", !!allTableData?.[editingIndex]?.chungi);
         } else if (keyArray[int] == "quantity" && !chungiTxn) {
-          if (allTableData?.[editingIndex]?.bag == null) {
-            setQty([allTableData?.[editingIndex]?.[keyArray[int]]]);
-          } else setQty(allTableData?.[editingIndex]?.bagWiseQuantityArray);
+          const row = allTableData?.[editingIndex];
+          if (row?.bag == null) {
+            setQty([row?.[keyArray[int]]]);
+          } else if (row?.bagWiseQuantityArray?.length) {
+            setQty(row.bagWiseQuantityArray);
+          } else {
+            // Bags but no bag-wise list (HMB never has one): the quantity is a
+            // plain value, edited in the box. Leaving the box empty used to
+            // save the empty list's total, i.e. quantity 0.
+            setQty([]);
+            setValue("quantity", row?.quantity);
+          }
         } else setValue(keyArray[int], allTableData?.[editingIndex]?.[keyArray[int]]);
       }
     }
@@ -217,14 +237,23 @@ function MasterTable(props) {
     }
     const isValid = await trigger(["partyName", "rate"]);
     if (!isValid) return;
+    const crates = crate.result();
+    if (crates.error) {
+      crate.setError(crates.error);
+      return;
+    }
     let editedData = getValues();
     let finalEdit;
     if (editedData.vyapariName) {
       editedData.vyapariId = editedData.vyapariName.partyId;
       editedData.vyapariName = editedData.vyapariName.name;
-      if (editedData.bag) {
+      if (bagWiseMode) {
         editedData.bagWiseQuantityArray = qty;
         editedData.quantity = qtyTotal;
+      } else if (editingRow?.bag != null) {
+        // no bag-wise list: keep it as it was and take the quantity as typed
+        editedData.bagWiseQuantityArray = editingRow.bagWiseQuantityArray || [];
+        editedData.quantity = Number(editedData.quantity);
       }
     }
     // delete editedData.vyapariName;
@@ -239,6 +268,7 @@ function MasterTable(props) {
         total: Number(editedData.rate) * Number(editedData.quantity),
       };
     }
+    if (crates.edit) finalEdit = { ...finalEdit, ...crates.edit };
     if (props.editEntry) {
       props.editEntry(editingIndex, finalEdit);
     }
@@ -446,7 +476,7 @@ function MasterTable(props) {
         </div>
       </TableContainer>
       <div>
-        <Dialog open={open} onClose={handleClose}>
+        <Dialog open={open} onClose={handleClose} disableEscapeKeyDown={crate.dialogOpen}>
           <DialogTitle>EDIT DATA</DialogTitle>
           <DialogContent>
             <div className={styles.editForm}>
@@ -504,6 +534,9 @@ function MasterTable(props) {
                     />
                   );
                 }
+                else if (crate.editable && fieldDef.name === crateCountField) {
+                  return <LotCrateField key={fieldDef.name} crate={crate} fieldDef={fieldDef} control={control} />;
+                }
                 else {
                   return (
                     <>
@@ -534,7 +567,7 @@ function MasterTable(props) {
                           />
                         )}
                       />
-                      {fieldDef.name === "quantity" && !chungiTxn && (
+                      {fieldDef.name === "quantity" && !chungiTxn && bagWiseMode && (
                         <div
                           style={{
                             display: "flex",
