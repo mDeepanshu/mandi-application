@@ -11,12 +11,29 @@ import AuctionPrint from "../../dialogs/auction-print/auction-print";
 import SearchIcon from "@mui/icons-material/Search";
 import { useOutletContext } from "react-router-dom";
 
+// The rows a search shows. by "idx": the entry with that index in the day's
+// list; by "text": vyapari, kisan or item name containing the text.
+const filterRows = (rows, { by, value }) => {
+  if (!value) return rows;
+  if (by === "idx") return rows[value - 1] ? [rows[value - 1]] : [];
+  const search = value.toLowerCase();
+  return rows.filter(
+    (elem) =>
+      elem?.vyapariName?.toLowerCase().includes(search) ||
+      elem?.kisanName?.toLowerCase().includes(search) ||
+      elem?.itemName?.toLowerCase().includes(search)
+  );
+};
+
 function AuctionEntries() {
   const triggerRef = useRef();
   const componentRef = useRef();
   const [tableData, setTableData] = useState([]);
   const { changeLoading } = useOutletContext();
   const [tableDataFiltered, setTableDataFiltered] = useState([]);
+  // The search typed last (either box), re-applied when the list is fetched
+  // again, e.g. after an edit is saved, so the rows match the search shown.
+  const searchRef = useRef({ by: "text", value: "" });
   const [auctionEntriesColumns, setAuctionEntriesColumns] = useState([
     "",
     "IDX",
@@ -121,9 +138,10 @@ function AuctionEntries() {
         : getItemWiseQuantity(transactions);
       setItemTotals(itemWiseTotals);
 
+      const filtered = filterRows(transactions, searchRef.current);
       setTableData(transactions);
-      setTableDataFiltered(transactions);
-      setCheckedEntries(Array(transactions.length).fill(false));
+      setTableDataFiltered(filtered);
+      setCheckedEntries(Array(filtered.length).fill(false));
       let total = 0;
       transactions.forEach((element) => {
         total += element.amount;
@@ -174,24 +192,13 @@ function AuctionEntries() {
   };
 
   const find = (event) => {
-    const search = event.target.value;
-    setTableDataFiltered(
-      tableData?.filter(
-        (elem) =>
-          elem?.vyapariName?.toLowerCase().includes(search.toLowerCase()) ||
-          elem?.kisanName?.toLowerCase().includes(search.toLowerCase()) ||
-          elem?.itemName?.toLowerCase().includes(search.toLowerCase())
-      )
-    );
+    searchRef.current = { by: "text", value: event.target.value };
+    setTableDataFiltered(filterRows(tableData || [], searchRef.current));
   };
 
   const findById = (event) => {
-    const search = event.target.value;
-    if (search === "") setTableDataFiltered(tableData);
-    else {
-      // const match = tableData.filter((elem) => Number(elem?.txnNo) === Number(search));
-      setTableDataFiltered(tableData[search - 1] ? [tableData[search - 1]] : []);
-    }
+    searchRef.current = { by: "idx", value: event.target.value };
+    setTableDataFiltered(filterRows(tableData || [], searchRef.current));
   };
 
   const getItemWiseQuantity = (data) => {

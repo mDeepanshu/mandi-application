@@ -9,9 +9,20 @@ import { getAllPartyList } from "../../gateway/comman-apis";
 import { getItem } from "../../gateway/item-master-apis";
 import MasterTable from "../../shared/ui/master-table/master-table";
 import { editAuction } from "../../gateway/auction-entries-api";
+import { getCrateMasterData } from "../../gateway/crateModule/master-api";
+import { getCratesByLots } from "../../gateway/crateModule/auction-crate-list-api";
+import AlertDialog from "../corformation/conformation";
 import { useOutletContext } from "react-router-dom";
 
 import styles from "./auction-edit.module.css";
+
+const newUuid = () =>
+  crypto.randomUUID?.() ??
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+    (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)
+  );
+
+const crateSummary = (crates) => crates.map((c) => `${c.crate_name || `CRATE ${c.crate_id}`} ${c.crate_count}`).join(", ");
 
 // The API returns auction dates as IST wall-clock text with no zone
 // ("2026-11-06T00:00:00"). Going through new Date(...).toISOString() turned
@@ -72,9 +83,22 @@ const AuctionEdit = (props) => {
   ]);
   const [entriesToDelete, setEntriesToDelete] = useState([]);
 
+  // Crates issued with these lots (lot id -> crate rows); null while loading.
+  const [crateTypes, setCrateTypes] = useState([]);
+  const [lotCrates, setLotCrates] = useState(null);
+  const [crateLoadError, setCrateLoadError] = useState(false);
+  // lots removed in this dialog whose crates the admin chose to delete too
+  const [deleteCratesOf, setDeleteCratesOf] = useState([]);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const crateRequestRef = useRef(0);
+  // new lot ids, reused while the edit sent is unchanged so a repeated SAVE is
+  // a no-op on the server instead of a second edit
+  const lotIdsRef = useRef({ signature: null, ids: {} });
+
   useEffect(() => {
     initKisanList();
     initItemList();
+    getCrateMasterData().then((res) => setCrateTypes(res?.responseBody || []));
   }, []);
 
   useEffect(() => {
@@ -88,7 +112,36 @@ const AuctionEdit = (props) => {
     let entriesToDeleteTemp = [];
     props.auctionToEdit.forEach((element) => entriesToDeleteTemp.push(element.auctionTransactionId));
     setEntriesToDelete(entriesToDeleteTemp);
+    setDeleteCratesOf([]);
+    setPendingDelete(null);
+    lotIdsRef.current = { signature: null, ids: {} };
+    loadLotCrates(entriesToDeleteTemp.filter(Boolean));
   }, [props.auctionToEdit]);
+
+  const loadLotCrates = async (lotIds) => {
+    const request = ++crateRequestRef.current;
+    setLotCrates(null);
+    setCrateLoadError(false);
+    if (!lotIds.length) return;
+    try {
+      const rows = await getCratesByLots(lotIds);
+      if (request !== crateRequestRef.current) return; // dialog reopened meanwhile
+      const byLot = {};
+      rows.forEach((row) => (byLot[row.auction_transaction_id] ||= []).push(row));
+      setLotCrates(byLot);
+    } catch (error) {
+      if (request === crateRequestRef.current) setCrateLoadError(true);
+    }
+  };
+
+  const cratesOfLot = (lotId) => (lotCrates ? lotCrates[lotId] || [] : undefined);
+
+  const crateEdit = {
+    crateTypes,
+    defaultCrateId: crateTypes.find((t) => t.is_default)?.id,
+    cratesOf: (row) => cratesOfLot(row?.auctionTransactionId),
+    loadError: crateLoadError,
+  };
 
   const initKisanList = async () => {
     let kisan_list = await getAllPartyList("KISAN");
@@ -140,6 +193,9 @@ const AuctionEdit = (props) => {
       buyItemsArr.forEach((element) => {
         // editObj.deleteAuctionTransactionDto.auctionTransactionIds.push(element.auctionTransactionId);
         editObj.addAuctionDtos[0].buyItems.push({
+          // the lot this line re-creates: its crates move to the new lot, or
+          // are replaced by `crates` when the admin ticked EDIT CRATES
+          replacesAuctionTransactionId: element.auctionTransactionId || undefined,
           vyapariId: element.vyapariId,
           rate: element.rate,
           bags: element.bag,
@@ -147,8 +203,24 @@ const AuctionEdit = (props) => {
           quantity: element.quantity,
           bagWiseQuantity: element.bagWiseQuantityArray,
           auctionDate: onPickedDate(getValues().auctionSubmitDate, element.auctionDate),
+          ...(element.editCrates ? { crates: element.crates } : {}),
         });
       });
+    const remaining = new Set(buyItemsArr.map((element) => element.auctionTransactionId));
+    const dropCrates = deleteCratesOf.filter((id) => !remaining.has(id));
+    if (dropCrates.length) editObj.deleteCratesOfAuctionTransactionIds = dropCrates;
+
+    // Name each new lot. Same edit as last SAVE -> same ids, so a repeat
+    // (double click, retry after a lost response) changes nothing.
+    const signature = JSON.stringify(editObj);
+    if (lotIdsRef.current.signature !== signature) lotIdsRef.current = { signature, ids: {} };
+    const ids = lotIdsRef.current.ids;
+    editObj.addAuctionDtos.forEach((auction) =>
+      auction.buyItems.forEach((item, index) => {
+        const key = item.replacesAuctionTransactionId || `line-${index}`;
+        item.auctionTransactionId = ids[key] ||= newUuid();
+      })
+    );
     const device_id = buyItemsArr[0]?.deviceId == null ? 1 : buyItemsArr[0].deviceId;
     const editRes = await editAuction(editObj, device_id);
     if (editRes) {
@@ -162,12 +234,32 @@ const AuctionEdit = (props) => {
     if (props.toggleLoading) props.toggleLoading(false, "");
   };
 
-  const deleteEntry = (index) => {
+  const removeEntry = (index) => {
     setTableData((prevItems) => {
       const updatedItems = [...prevItems];
       updatedItems.splice(index, 1);
       return updatedItems;
     });
+  };
+
+  // A lot with crates asks whether its crates go too; one without is removed.
+  const deleteEntry = (index) => {
+    const lotId = buyItemsArr[index]?.auctionTransactionId;
+    if (!lotCrates && !crateLoadError && lotId) {
+      snackbarChange({ open: true, alertType: "info", alertMsg: "STILL LOADING THIS AUCTION'S CRATES, TRY AGAIN IN A MOMENT" });
+      return;
+    }
+    const crates = cratesOfLot(lotId) || [];
+    if (crates.length) setPendingDelete({ index, lotId, crates });
+    else removeEntry(index);
+  };
+
+  const closeDeletePrompt = (choice) => {
+    const pending = pendingDelete;
+    setPendingDelete(null);
+    if (!pending || choice === false) return;
+    if (choice === true) setDeleteCratesOf((ids) => (ids.includes(pending.lotId) ? ids : [...ids, pending.lotId]));
+    removeEntry(pending.index);
   };
 
   return (
@@ -306,8 +398,29 @@ const AuctionEdit = (props) => {
           </div>
         </div>
         <div className={styles.table}>
-          <MasterTable columns={columns} tableData={buyItemsArr} keyArray={keyArray} editEntry={editEntry} deleteEntry={deleteEntry} />
+          <MasterTable
+            columns={columns}
+            tableData={buyItemsArr}
+            keyArray={keyArray}
+            editEntry={editEntry}
+            deleteEntry={deleteEntry}
+            crateEdit={crateEdit}
+          />
         </div>
+        <AlertDialog
+          open={!!pendingDelete}
+          handleClose={closeDeletePrompt}
+          confirmMessage={
+            pendingDelete
+              ? `This lot has ${pendingDelete.crates.reduce((sum, c) => sum + Number(c.crate_count || 0), 0)} crates (${crateSummary(
+                  pendingDelete.crates
+                )}). Delete its crates too?`
+              : ""
+          }
+          btnText="DELETE LOT + CRATES"
+          btnColor="error"
+          secondaryBtnText="DELETE LOT ONLY"
+        />
       </DialogContent>
       <DialogActions>
         <Button onClick={save} color="success" variant="contained">

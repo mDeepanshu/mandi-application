@@ -23,7 +23,11 @@ export default function AlertDialog(props) {
         </DialogContent>
         <hr style={{padding:0,margin:0}} />
         <DialogActions>
-          <Button color='success' variant='contained' onClick={()=>props.handleClose(true)}>{props.btnText}</Button>
+          <Button color={props.btnColor || 'success'} variant='contained' onClick={()=>props.handleClose(true)}>{props.btnText}</Button>
+          {/* optional second choice; handleClose gets "secondary" */}
+          {props.secondaryBtnText && (
+            <Button variant='outlined' onClick={()=>props.handleClose("secondary")}>{props.secondaryBtnText}</Button>
+          )}
           <Button onClick={()=>props.handleClose(false)} autoFocus>
             Cancel
           </Button>
