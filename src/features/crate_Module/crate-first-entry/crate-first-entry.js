@@ -406,7 +406,6 @@ export default function CrateManagement() {
           date={summaryDate}
           quickEntry
           vyaparis={vyaparis}
-          startOnVyapari={isInternal(selected.row.vyapari_id)}
           onClose={() => setSelected(null)}
           onSaved={handleSaved}
         />
