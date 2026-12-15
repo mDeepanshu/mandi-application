@@ -31,7 +31,7 @@ const isBlank = (r) => !r.crate_id && !(Number(r.crate_count) > 0);
 // crate box saves. The entry's own row keeps whatever the other rows don't
 // take, so the total stays matched while new rows are typed. The vyapari who has
 // the crates can be changed too (from `vyaparis`), which moves the crates and no
-// money; startOnVyapari puts the cursor there on open.
+// money.
 export default function EditDialog({
   data,
   crate,
@@ -48,7 +48,6 @@ export default function EditDialog({
   onSubmit,
   quickEntry = false,
   vyaparis = [],
-  startOnVyapari = false,
 }) {
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -108,12 +107,12 @@ export default function EditDialog({
           { ...own, key: nextRowKey++, crate_input: crate.crate_name || "", remainder: true },
           blankRow(),
         ]);
-        setFocusTarget(startOnVyapari ? { field: "vyapari" } : { index: 1, field: "crate" });
+        setFocusTarget({ index: 1, field: "crate" });
       } else {
         setRows([own]);
       }
     }
-  }, [crate, entry, initialRows, quickEntry, startOnVyapari]);
+  }, [crate, entry, initialRows, quickEntry]);
 
   // quickEntry: the entry's own row holds what the other rows leave of its count.
   const fillRemainder = (list) => {
