@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
 import { getCrateMasterData } from "../../../gateway/crateModule/master-api";
 import EditDialog from "./dialog/crate-first-edit-dialog";
@@ -6,7 +7,7 @@ import styles from "./crate-first-entry.module.css";
 import { Edit, Print } from "@mui/icons-material";
 import { getCrateSummaryByDate } from "../../../gateway/crateModule/first-entry-api";
 import { getAllPartyList } from "../../../gateway/comman-apis";
-import { dateTimeFormat } from "../../../constants/config";
+import { dateTimeFormat, internalVyapariIds } from "../../../constants/config";
 
 const getTodayDate = () => {
   const now = new Date();
@@ -14,17 +15,27 @@ const getTodayDate = () => {
   return new Date(now.getTime() - offset * 60 * 1000).toISOString().split("T")[0];
 };
 
+const isInternal = (vyapariId) => internalVyapariIds.has(String(vyapariId));
+
+// The vyapari a lot is billed to, when someone else has its crates.
+const billedElsewhere = (row, entry) =>
+  !!entry.billed_vyapari_id && String(entry.billed_vyapari_id) !== String(row.vyapari_id);
+
+// Who has the day's crates, entry by entry. An edit can also move an entry's
+// crates to another vyapari: cash sales are billed to internal vyaparis, whose
+// crates belong to the vyapari who took them. The bill stays where it is.
 export default function CrateManagement() {
+  const { syncComplete } = useOutletContext();
   const [data, setData] = useState();
   const [selected, setSelected] = useState(null);
   const [summaryDate, setSummaryDate] = useState(getTodayDate);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  // Show only the entries still under an internal vyapari.
+  const [internalOnly, setInternalOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState("asc");
   const [crateTypes, setCrateTypes] = useState([]);
-  // party_id -> display idNo. The summary API sends only the internal
-  // vyapari_id, so the ID the user knows comes from the cached party list.
-  const [idNoByPartyId, setIdNoByPartyId] = useState(() => new Map());
+  const [vyaparis, setVyaparis] = useState([]);
   // Date the loaded data belongs to (the picker can change after Fetch).
   const [fetchedDate, setFetchedDate] = useState(null);
   // Row highlighted with the arrow keys, by entry id so it stays on the same
@@ -34,20 +45,32 @@ export default function CrateManagement() {
   const searchRef = useRef(null);
   const activeRowRef = useRef(null);
 
-  const idNoOf = (row) => String(idNoByPartyId.get(String(row.vyapari_id)) ?? "");
+  // party_id -> display idNo. The summary API sends only the party_id, so the
+  // ID the user knows comes from the cached party list.
+  const idNoByPartyId = useMemo(
+    () => new Map(vyaparis.map((p) => [String(p.partyId), p.idNo])),
+    [vyaparis]
+  );
+  const idNoOf = (vyapariId) => String(idNoByPartyId.get(String(vyapariId)) ?? "");
 
-  const term = search.trim().toLowerCase();
-  const visibleData = data
-    ?.filter(
-      (row) =>
-        !term ||
-        row.vyapari_name?.toLowerCase().includes(term) ||
-        idNoOf(row).includes(term)
+  const entries = data?.flatMap((row) =>
+    (row.crates || []).flatMap((crate) =>
+      (crate.entries || []).map((entry) => ({ row, crate, entry }))
     )
-    .flatMap((row) =>
-      (row.crates || []).flatMap((crate) =>
-        (crate.entries || []).map((entry) => ({ row, crate, entry }))
-      )
+  );
+  const internalCount = entries?.filter(({ row }) => isInternal(row.vyapari_id)).length;
+
+  // Found by the vyapari who has the crates, or by the one on the bill.
+  const term = search.trim().toLowerCase();
+  const matchesTerm = (name, vyapariId) =>
+    name?.toLowerCase().includes(term) || idNoOf(vyapariId).includes(term);
+  const visibleData = entries
+    ?.filter(
+      ({ row, entry }) =>
+        (!internalOnly || isInternal(row.vyapari_id)) &&
+        (!term ||
+          matchesTerm(row.vyapari_name, row.vyapari_id) ||
+          matchesTerm(entry.billed_vyapari_name, entry.billed_vyapari_id))
     )
     .sort((a, b) =>
       sortOrder === "asc"
@@ -55,14 +78,14 @@ export default function CrateManagement() {
         : new Date(b.entry.created_at) - new Date(a.entry.created_at)
     );
 
-  // Like a dropdown: while searching, the first match is highlighted until the
-  // arrow keys move it.
+  // Like a dropdown: while searching or filtering, the first match is
+  // highlighted until the arrow keys move it.
   const activeIndex = (() => {
     if (!visibleData?.length) return -1;
     const index =
       activeId == null ? -1 : visibleData.findIndex((v) => v.entry.id === activeId);
     if (index >= 0) return index;
-    return term ? 0 : -1;
+    return term || internalOnly ? 0 : -1;
   })();
 
   // Print rows: one line per vyapari + crate type with counts summed,
@@ -95,12 +118,14 @@ export default function CrateManagement() {
   // All crate types from the master, for the edit dialog's type dropdown.
   useEffect(() => {
     getCrateMasterData().then((res) => setCrateTypes(res?.responseBody || []));
-    getAllPartyList("VYAPARI").then((res) =>
-      setIdNoByPartyId(
-        new Map((res?.responseBody || []).map((p) => [String(p.partyId), p.idNo]))
-      )
-    );
   }, []);
+
+  // Cached until SYNC is pressed, which also brings in new vyaparis.
+  useEffect(() => {
+    getAllPartyList("VYAPARI").then((res) => {
+      if (res?.responseBody) setVyaparis(res.responseBody);
+    });
+  }, [syncComplete]);
 
   const fetchData = () => {
     if (!summaryDate) return;
@@ -145,6 +170,18 @@ export default function CrateManagement() {
   const openEdit = (item) => {
     setActiveId(item.entry.id);
     setSelected(item);
+  };
+
+  // vyapariId: who the entry's crates were moved to, if they were.
+  const handleSaved = (vyapariId) => {
+    // Moved out of the internal entries on show: on to the one after it.
+    if (internalOnly && vyapariId && !isInternal(vyapariId)) {
+      const index = visibleData.findIndex((v) => v.entry.id === selected.entry.id);
+      const next = visibleData[index + 1] || visibleData[index - 1];
+      setActiveId(next?.entry.id ?? null);
+    }
+    setSelected(null);
+    fetchData();
   };
 
   // ↑ / ↓ move the highlight through the table, Enter edits that entry.
@@ -194,6 +231,21 @@ export default function CrateManagement() {
             }}
             onKeyDown={handleSearchKeyDown}
           />
+          {internalVyapariIds.size > 0 && (
+            <button
+              type="button"
+              className={`${styles.filterBtn} ${internalOnly ? styles.filterOn : ""}`}
+              aria-pressed={internalOnly}
+              title="Show only crates that are still under SHAHID N, PAPPU N and the other internal vyaparis"
+              onClick={() => {
+                setInternalOnly(!internalOnly);
+                setActiveId(null);
+                searchRef.current?.focus();
+              }}
+            >
+              Internal vyapari <b>{internalCount}</b>
+            </button>
+          )}
           <select
             className={styles.sortSelect}
             value={sortOrder}
@@ -237,6 +289,8 @@ export default function CrateManagement() {
             <tr>
               <th>Vyapari ID</th>
               <th>Vyapari</th>
+              <th>Kisan</th>
+              <th>Item</th>
               <th>Crate Type</th>
               <th>Count</th>
               <th>Time</th>
@@ -258,9 +312,16 @@ export default function CrateManagement() {
                 }}
               >
                 <td className={styles.idCell}>
-                  {idNoOf(row) || <span className={styles.muted}>—</span>}
+                  {idNoOf(row.vyapari_id) || <span className={styles.muted}>—</span>}
                 </td>
-                <td className={styles.nameCell}>{row.vyapari_name}</td>
+                <td className={styles.nameCell}>
+                  {row.vyapari_name}
+                  {billedElsewhere(row, entry) && (
+                    <span className={styles.billedTo}>Bill: {entry.billed_vyapari_name}</span>
+                  )}
+                </td>
+                <td>{entry.kisan_name || <span className={styles.muted}>—</span>}</td>
+                <td>{entry.item_name || <span className={styles.muted}>—</span>}</td>
                 <td>{crate.crate_name}</td>
                 <td>{entry.count}</td>
                 <td>
@@ -292,9 +353,11 @@ export default function CrateManagement() {
           </p>
         )}
 
-        {data?.length > 0 && search.trim() && visibleData?.length === 0 && !loading && (
+        {data?.length > 0 && visibleData?.length === 0 && !loading && (
           <p className={styles.emptyState}>
-            No vyapari matches "{search}".
+            {term
+              ? `No ${internalOnly ? "internal " : ""}vyapari matches "${search}".`
+              : "No crates are under an internal vyapari on this day."}
           </p>
         )}
       </div>
@@ -342,11 +405,10 @@ export default function CrateManagement() {
           crateTypes={crateTypes}
           date={summaryDate}
           quickEntry
+          vyaparis={vyaparis}
+          startOnVyapari={isInternal(selected.row.vyapari_id)}
           onClose={() => setSelected(null)}
-          onSaved={() => {
-            setSelected(null);
-            fetchData();
-          }}
+          onSaved={handleSaved}
         />
       )}
     </div>

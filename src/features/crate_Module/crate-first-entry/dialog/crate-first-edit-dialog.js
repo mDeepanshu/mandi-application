@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { updateCrateEntry } from "../../../../gateway/crateModule/first-entry-api";
 import CrateField from "../../../../shared/elements/CrateField";
 import { withCrateNumbers } from "../../crate-numbers";
+import VyapariPicker from "./vyapari-picker";
 import styles from "../../crate-dialog.module.css";
 
 let nextRowKey = 1;
@@ -28,7 +29,9 @@ const isBlank = (r) => !r.crate_id && !(Number(r.crate_count) > 0);
 // typed by number or name, an empty row is ready and focused on open, Enter on
 // a count goes to the next row (adding one at the end), and Enter on an empty
 // crate box saves. The entry's own row keeps whatever the other rows don't
-// take, so the total stays matched while new rows are typed.
+// take, so the total stays matched while new rows are typed. The vyapari who has
+// the crates can be changed too (from `vyaparis`), which moves the crates and no
+// money; startOnVyapari puts the cursor there on open.
 export default function EditDialog({
   data,
   crate,
@@ -44,6 +47,8 @@ export default function EditDialog({
   note,
   onSubmit,
   quickEntry = false,
+  vyaparis = [],
+  startOnVyapari = false,
 }) {
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -56,17 +61,37 @@ export default function EditDialog({
   const crateOptions = useMemo(() => withCrateNumbers(crateTypes), [crateTypes]);
   const crateRefs = useRef([]);
   const countRefs = useRef([]);
-  // { index, field: "crate" | "count" }: focused once the rows have rendered,
-  // so a row added in the same step can be focused too.
+  const vyapariRef = useRef(null);
+  // { field: "vyapari" } or { index, field: "crate" | "count" }: focused once
+  // the rows have rendered, so a row added in the same step can be focused too.
+  // listClosed: without opening the crate list.
   const [focusTarget, setFocusTarget] = useState(null);
 
   useEffect(() => {
     if (!focusTarget) return;
-    const refs = focusTarget.field === "count" ? countRefs : crateRefs;
-    const el = refs.current[focusTarget.index];
+    const { field, index } = focusTarget;
+    const el =
+      field === "vyapari"
+        ? vyapariRef.current
+        : (field === "count" ? countRefs : crateRefs).current[index];
     el?.focus();
-    if (focusTarget.field === "count") el?.select();
+    if (field !== "crate") el?.select();
   }, [focusTarget]);
+
+  // quickEntry: who has the crates; null while another vyapari is being typed.
+  const [vyapari, setVyapari] = useState(() =>
+    quickEntry
+      ? vyaparis.find((p) => String(p.partyId) === String(data.vyapari_id)) || {
+          partyId: data.vyapari_id,
+          name: data.vyapari_name,
+        }
+      : null
+  );
+  // The lot is billed to another vyapari than the one shown.
+  const billedElsewhere =
+    !!vyapari &&
+    !!entry?.billed_vyapari_id &&
+    String(entry.billed_vyapari_id) !== String(vyapari.partyId);
 
   // initialize with the given rows, or with the selected entry only
   useEffect(() => {
@@ -83,12 +108,12 @@ export default function EditDialog({
           { ...own, key: nextRowKey++, crate_input: crate.crate_name || "", remainder: true },
           blankRow(),
         ]);
-        setFocusTarget({ index: 1, field: "crate" });
+        setFocusTarget(startOnVyapari ? { field: "vyapari" } : { index: 1, field: "crate" });
       } else {
         setRows([own]);
       }
     }
-  }, [crate, entry, initialRows, quickEntry]);
+  }, [crate, entry, initialRows, quickEntry, startOnVyapari]);
 
   // quickEntry: the entry's own row holds what the other rows leave of its count.
   const fillRemainder = (list) => {
@@ -142,6 +167,17 @@ export default function EditDialog({
     setError("");
   };
 
+  // quickEntry: a picked vyapari → on to the empty crate row, where Enter saves.
+  // Its list stays closed: it would cover the vyapari just picked.
+  const handleVyapariPick = (picked) => {
+    setVyapari(picked);
+    setError("");
+    if (!picked) return;
+    const blank = rows.findIndex(isBlank);
+    if (blank < 0) setRows([...rows, blankRow()]);
+    setFocusTarget({ index: blank < 0 ? rows.length : blank, field: "crate", listClosed: true });
+  };
+
   // quickEntry: CrateField reports the typed text and the picked crate in one
   // go, so both update from the latest rows.
   const handleCrateInput = (index, text) =>
@@ -185,6 +221,12 @@ export default function EditDialog({
   const handleSave = async () => {
     if (saving) return;
 
+    if (quickEntry && !vyapari) {
+      setError("Select a vyapari from the list.");
+      setFocusTarget({ field: "vyapari" });
+      return;
+    }
+
     // quickEntry leaves an empty row to type into; it isn't part of the entry.
     const lines = quickEntry ? rows.filter((r) => !isBlank(r)) : rows;
 
@@ -220,9 +262,12 @@ export default function EditDialog({
         ? lines.filter((r) => Number(r.crate_count) > 0)
         : lines;
 
+    const moved = quickEntry && String(vyapari.partyId) !== String(data.vyapari_id);
+
     // Nothing changed: no need to rewrite the entry.
     if (
       quickEntry &&
+      !moved &&
       kept.length === 1 &&
       String(kept[0].crate_id) === String(crate.crate_id) &&
       Number(kept[0].crate_count) === originalTotal
@@ -235,6 +280,7 @@ export default function EditDialog({
     // PUT /crate/summary merged every other entry of the same crate type.)
     const payload = {
       id: entry.id,
+      ...(moved ? { vyapariId: String(vyapari.partyId) } : {}),
       crates: kept.map((r) => ({
         crate_id: Number(r.crate_id),
         count: r.crate_count || 0,
@@ -244,7 +290,7 @@ export default function EditDialog({
     setSaving(true);
     try {
       await updateCrateEntry(payload);
-      onSaved();
+      onSaved(payload.vyapariId);
     } catch (err) {
       console.error("Error updating crate entry:", err);
       setError("Something went wrong while saving. Please try again.");
@@ -265,12 +311,10 @@ export default function EditDialog({
           <div>
             <h3 className={styles.title}>Edit Crates</h3>
             <p className={styles.subtitle}>
-              {subtitle ?? (
-                <>
-                  {data?.vyapari_name}
-                  {date ? ` · ${date}` : ""}
-                </>
-              )}
+              {subtitle ??
+                [data?.vyapari_name, entry?.kisan_name, entry?.item_name, date]
+                  .filter(Boolean)
+                  .join(" · ")}
             </p>
           </div>
           <button
@@ -292,9 +336,26 @@ export default function EditDialog({
         <div className={styles.body}>
           {note && <p className={styles.emptyHint}>{note}</p>}
           {quickEntry && (
-            <p className={styles.emptyHint}>
-              Row 1 keeps the crates left over · Enter on an empty crate box saves
-            </p>
+            <>
+              <div className={styles.vyapariField}>
+                <VyapariPicker
+                  vyaparis={vyaparis}
+                  value={vyapari}
+                  onChange={handleVyapariPick}
+                  inputRef={vyapariRef}
+                  error={!!error && !vyapari}
+                />
+                {billedElsewhere && (
+                  <p className={styles.vyapariHint}>
+                    Only the crates are with {vyapari.name}. The bill stays with{" "}
+                    {entry.billed_vyapari_name}.
+                  </p>
+                )}
+              </div>
+              <p className={styles.emptyHint}>
+                Row 1 keeps the crates left over · Enter on an empty crate box saves
+              </p>
+            </>
           )}
 
           <div className={styles.rowsHeader}>
@@ -328,6 +389,8 @@ export default function EditDialog({
                   placeholder="Crate no. or name"
                   error={showRowErrors && !row.crate_id && !isBlank(row)}
                   disablePortal={false}
+                  openOnFocus={!focusTarget?.listClosed}
+                  listMaxHeight="30vh"
                 />
               ) : (
                 <select

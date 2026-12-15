@@ -13,10 +13,12 @@ export const getCrateSummaryByDate = async (date) => {
 };
 
 /**
- * PUT /crate/entry  { id, crates: [ { crate_id, count }, ... ] }
+ * PUT /crate/entry  { id, vyapariId?, crates: [ { crate_id, count }, ... ] }
  * Replaces ONE entry (entries[].id from GET /crate/summary) with the lines
  * given: the first keeps the entry's id, each further line becomes a new entry
  * at the same time. No other entry is touched.
+ * vyapariId: who has these crates from now on (left out: no change). Only the
+ * crates move; the lot's bill stays with its vyapari.
  */
 export const updateCrateEntry = async (payload) => {
     try {

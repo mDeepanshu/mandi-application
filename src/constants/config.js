@@ -17,6 +17,25 @@ export const isHmbBuild = (process.env.REACT_APP_MANDI_CLIENT || "").toLowerCase
 export const crateCountField = isHmbBuild ? "bag" : "quantity";
 export const crateCountLabel = isHmbBuild ? "BAG" : "NAG";
 
+// Internal vyaparis: accounts that cash sales are billed to ("N" = nagdi, cash),
+// and HIS. The bill stays with them, but their crates are with the vyapari who
+// took them, so Crate First Entry moves the crates to that vyapari. Listed by id:
+// a name ending in N is not enough, real vyaparis have those too.
+export const internalVyapariIds = new Set(
+  isHmbBuild
+    ? []
+    : [
+        "194ab93ce0a", // KARTIK N
+        "194ab950e75", // HASU N
+        "194ab963bb7", // RAJA N
+        "194ab97db42", // PAPPU N
+        "194ab9915d7", // SHAHID N
+        "194ab99a6e7", // AMIT N
+        "194ab9a6c55", // HIS
+        "194ab9b29f2", // ASIF N
+      ]
+);
+
 // Whether an auction line issues crates, so its crates can be edited with it.
 export const canEditCrates = (row) => (isHmbBuild ? true : row?.bag == null);
 

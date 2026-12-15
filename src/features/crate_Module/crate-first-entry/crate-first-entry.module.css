@@ -4,7 +4,7 @@
 }
 
 .page {
-  max-width: 960px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 28px 24px 40px;
   font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -38,6 +38,7 @@
 .toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -72,6 +73,36 @@
 
 .sortSelect {
   cursor: pointer;
+}
+
+/* Shows only the entries still under an internal vyapari while pressed. */
+.filterBtn {
+  padding: 8px 12px;
+  border: 1px solid #dbe1e8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 14px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.filterBtn:hover {
+  background: #f0fdf4;
+}
+
+.filterBtn b {
+  margin-left: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.filterBtn.filterOn {
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #15803d;
 }
 
 .fetchBtn {
@@ -255,6 +286,15 @@
   font-weight: 500;
   color: #0f172a;
   white-space: nowrap;
+}
+
+/* Under the vyapari who has the crates: who the lot is billed to. */
+.billedTo {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
 }
 
 .idCell {

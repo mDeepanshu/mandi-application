@@ -1,4 +1,5 @@
 import { getAllPartyList, getTodaysVyapari, getEveryLedger } from "./comman-apis";
+import { internalVyapariIds } from "../constants/config";
 
 const DB_NAME = "mandi-ledger-cache";
 const DB_VERSION = 1;
@@ -10,19 +11,10 @@ const SYNC_DAYS = 90;
 // A ledger-list call must finish inside the vyapari Lambda timeout and return
 // under its 6MB response limit, so request parties in sequential chunks
 const BATCH_SIZE = 100;
-// Internal (his) vyaparis: the heaviest have ~70 ledger lines a day and push a
+// Internal vyaparis: the heaviest have ~70 ledger lines a day and push a
 // batch past those limits. They are not cached at all; the ledger screen
 // always fetches them live.
-export const SYNC_SKIP_PARTY_IDS = new Set([
-  "194ab93ce0a", // KARTIK N
-  "194ab950e75", // HASU N
-  "194ab963bb7", // RAJA N
-  "194ab97db42", // PAPPU N
-  "194ab9915d7", // SHAHID N
-  "194ab99a6e7", // AMIT N
-  "194ab9a6c55", // HIS
-  "194ab9b29f2", // ASIF N
-]);
+export const SYNC_SKIP_PARTY_IDS = internalVyapariIds;
 
 const openDb = () =>
   new Promise((resolve, reject) => {

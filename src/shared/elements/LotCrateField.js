@@ -15,8 +15,15 @@ import styles from "./lot-crate-field.module.css";
 // crateEdit = { crateTypes, defaultCrateId, cratesOf(row), loadError }, where
 // cratesOf(row) is the lot's linked crates, or undefined while loading.
 
+// e.g. "A 3, B 2", naming who has crates that were moved away from the vyapari
+// the lot is billed to (in Crate First Entry): "A 3, B 2 with RAMESH".
 export const crateSummary = (crates) =>
-  crates.map((c) => `${c.crate_name || `CRATE ${c.crate_id}`} ${c.crate_count}`).join(", ");
+  crates
+    .map((c) => {
+      const moved = c.billed_vyapari_id && c.vyapari_id !== c.billed_vyapari_id;
+      return `${c.crate_name || `CRATE ${c.crate_id}`} ${c.crate_count}${moved ? ` with ${c.vyapari_name}` : ""}`;
+    })
+    .join(", ");
 
 // Crate types and the crates linked to lots, loaded on demand (lot id -> crate
 // rows; null while loading). Gives the crateEdit the hook below takes.
@@ -199,6 +206,10 @@ export default function LotCrateField({
   const name = vyapariName ?? editingRow?.vyapariName ?? "";
   const linked = crateEdit.cratesOf(editingRow);
   const linkedTotal = (linked || []).reduce((sum, c) => sum + Number(c.crate_count || 0), 0);
+  // Crates with several vyaparis can't be changed here: nothing says whose the
+  // new ones would be, and the backend refuses such an edit.
+  const holders = [...new Map((linked || []).map((c) => [c.vyapari_id, c.vyapari_name])).values()];
+  const shared = holders.length > 1;
   return (
     <div className={styles.crateField}>
       <div className={styles.crateFieldRow}>
@@ -222,7 +233,7 @@ export default function LotCrateField({
         <Checkbox
           size="small"
           className={styles.crateToggle}
-          disabled={!linked}
+          disabled={!linked || shared}
           checked={on}
           onChange={(event) => crate.toggle(event.target.checked)}
           inputProps={{ "aria-label": "EDIT CRATES", "aria-describedby": "crate-edit-helper" }}
@@ -230,7 +241,7 @@ export default function LotCrateField({
         <button
           type="button"
           className={styles.crateImageBtn}
-          disabled={!linked}
+          disabled={!linked || shared}
           onClick={crate.openDialog}
           aria-label="Change crates"
           title="Change crates"
@@ -243,6 +254,10 @@ export default function LotCrateField({
           ? crateEdit.loadError
             ? "Couldn't load this lot's crates. Close the edit and open it again to retry."
             : "Loading this lot's crates…"
+          : shared
+          ? `This lot's crates are shared by ${holders.join(" and ")}, so change them in Crate First Entry. Now: ${crateSummary(
+              linked
+            )} = ${linkedTotal}.`
           : `When ticked, this lot's crates will also be changed on ${saveLabel} (total must equal ${crateCountLabel}). ${
               linked.length ? `Now: ${crateSummary(linked)} = ${linkedTotal}.` : "No crates are linked to this lot."
             }`}
