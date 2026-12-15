@@ -45,6 +45,9 @@ const CrateField = ({
   // Inline list by default. Inside a box that clips overflow (e.g. a dialog)
   // pass false so the list renders over the page instead of being cut off.
   disablePortal = true,
+  openOnFocus = true,
+  // CSS max-height of the list, where the default (40vh) would cover too much.
+  listMaxHeight,
 }) => {
   const timerRef = useRef(null);
   // The suggestion the user moved to with the arrow keys (or PageUp/Down,
@@ -154,7 +157,8 @@ const CrateField = ({
       }}
       isOptionEqualToValue={(option, val) => option.id === val.id}
       autoHighlight
-      openOnFocus
+      openOnFocus={openOnFocus}
+      ListboxProps={listMaxHeight ? { style: { maxHeight: listMaxHeight } } : undefined}
       // Otherwise clearing the value mid-typing would also wipe the typed text.
       clearOnBlur={false}
       disablePortal={disablePortal}

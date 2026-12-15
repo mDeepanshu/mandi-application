@@ -44,7 +44,9 @@ export const getAuctionCrateList = async (date) => {
 /**
  * GET /crate/by-lots?ids=<auctionTransactionId>,...
  * The crates issued with these auction lots (linked by lot id):
- * [{ auction_transaction_id, id, crate_id, crate_name, crate_count }]
+ * [{ auction_transaction_id, id, crate_id, crate_name, crate_count,
+ *    vyapari_id, vyapari_name,   // who has the crates
+ *    billed_vyapari_id }]        // who the lot is billed to
  */
 export const getCratesByLots = async (ids = []) => {
   if (!ids.length) return [];
