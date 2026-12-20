@@ -1,7 +1,13 @@
 import React, { useEffect, useState, useRef } from "react";
 import { Grid } from "@mui/material";
 import { useForm, Controller } from "react-hook-form";
-import { TextField, Button, InputAdornment } from "@mui/material";
+import {
+  TextField,
+  Button,
+  InputAdornment,
+  Checkbox,
+  FormControlLabel,
+} from "@mui/material";
 import ReactToPrint from "react-to-print";
 import SearchIcon from "@mui/icons-material/Search";
 import { getVyapariVasuliSheet } from "../../gateway/vyapari-vasuli-sheet-apis";
@@ -16,8 +22,10 @@ function VyapariVasuliSheet() {
   const currentDate = new Date().toISOString().split("T")[0]; // Get current date in 'YYYY-MM-DD' format
 
   const [tableData, setTableData] = useState([]);
-  const [searchVal, setSearchVal] = useState("");
-  const [tableDataFiltered, setTableDataFiltered] = useState([]);
+  const [idQuery, setIdQuery] = useState("");
+  const [nameQuery, setNameQuery] = useState("");
+  // Show (and print) only vyaparis with a bill or a payment on the fetched day.
+  const [onlyWithTxn, setOnlyWithTxn] = useState(false);
   const [ledgerColumns, setledgerColumns] = useState([
     "ID",
     "PARTY NAME",
@@ -63,12 +71,20 @@ function VyapariVasuliSheet() {
     const ledger = await getVyapariVasuliSheet(data);
     let dayBillTotal = 0;
     ledger?.responseBody?.vasuliList?.forEach((element) => {
-      const dayBillArr = Array.isArray(element.dayBill)
-        ? element.dayBill.map(Number)
-        : element.dayBill.split(",").map(Number);
+      const rawDayBill = Array.isArray(element.dayBill)
+        ? element.dayBill
+        : (element.dayBill ?? "").split(",");
+      const dayBillArr = rawDayBill
+        .filter((v) => v !== "" && v !== null && v !== undefined)
+        .map(Number);
       let total = dayBillArr.reduce((sum, num) => sum + num, 0);
       element.ttl = total;
-      element.dayBill = dayBillArr.join(",");
+      element.dayBill = dayBillArr.length ? dayBillArr.join(",") : "0";
+      // a bill on the day, or a payment (closing moves without a bill)
+      element.hasDayTxn =
+        dayBillArr.length > 0 ||
+        Number(element.openingAmount || 0) !==
+          Number(element.closingAmount || 0);
       dayBillTotal += total;
     });
     setTotals({
@@ -77,8 +93,7 @@ function VyapariVasuliSheet() {
       closingAmountSum: ledger?.responseBody?.closingAmountSum,
     });
     if (ledger) {
-      setTableData(ledger?.responseBody?.vasuliList);
-      setTableDataFiltered(ledger?.responseBody?.vasuliList);
+      setTableData(ledger?.responseBody?.vasuliList ?? []);
     }
   };
 
@@ -96,23 +111,28 @@ function VyapariVasuliSheet() {
     triggerRef.current.click();
   };
 
-  const find = (event) => {
-    const search = event.target.value;
-    setTableDataFiltered(
-      tableData.filter(
-        (elem) =>
-          elem?.partyName?.toLowerCase().includes(search.toLowerCase())
-      )
-    );
-  };
+  const txnRows = onlyWithTxn
+    ? tableData.filter((elem) => elem?.hasDayTxn)
+    : tableData;
 
-  const findById = (event) => {
-    const search = event.target.value;
-    // Check if either id is a substring of the other
-    setTableDataFiltered(
-      tableData.filter((elem) => elem?.vyapariIdNo?.toString().includes(search.toString()))
-    );
-  };
+  const tableDataFiltered = txnRows.filter((elem) => {
+    const matchesId =
+      !idQuery || elem?.vyapariIdNo?.toString().includes(idQuery);
+    const matchesName =
+      !nameQuery ||
+      elem?.partyName?.toLowerCase().includes(nameQuery.toLowerCase());
+    return matchesId && matchesName;
+  });
+
+  // Print follows the toggle (not the searches); its totals follow its rows.
+  const printTotals = txnRows.reduce(
+    (acc, r) => ({
+      openingAmountSum: acc.openingAmountSum + (Number(r.openingAmount) || 0),
+      daybill: acc.daybill + (Number(r.ttl) || 0),
+      closingAmountSum: acc.closingAmountSum + (Number(r.closingAmount) || 0),
+    }),
+    { openingAmountSum: 0, daybill: 0, closingAmountSum: 0 }
+  );
 
   return (
     <>
@@ -193,7 +213,8 @@ function VyapariVasuliSheet() {
                   </InputAdornment>
                 ),
               }}
-              onChange={findById}
+              value={idQuery}
+              onChange={(e) => setIdQuery(e.target.value)}
             />
           </div>
           <div className={styles.search}>
@@ -215,9 +236,20 @@ function VyapariVasuliSheet() {
                   </InputAdornment>
                 ),
               }}
-              onChange={find}
+              value={nameQuery}
+              onChange={(e) => setNameQuery(e.target.value)}
             />
           </div>
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={onlyWithTxn}
+                onChange={(e) => setOnlyWithTxn(e.target.checked)}
+              />
+            }
+            label="Only with day's transactions"
+          />
         </div>
         <MasterTable
           columns={ledgerColumns}
@@ -228,8 +260,8 @@ function VyapariVasuliSheet() {
       <div style={{ display: "none" }}>
         <VyapariVasuliPrint
           ref={componentRef}
-          tableData={tableData}
-          formData={{ ...getValues(), ...totals }}
+          tableData={txnRows}
+          formData={{ ...getValues(), ...(onlyWithTxn ? printTotals : totals) }}
         />
       </div>
     </>
